@@ -1,9 +1,22 @@
-.PHONY: train-rnn resume-rnn rnn-pipeline precompute-features gui package-gui summarize-data debug debug-samples download-archive slice-chmusic slice-film slice-nonmusic splice-movie clean clean-data clean-cache clean-ast help test-rnn test_rnn delete-silent plot-curves evaluate-models train-cnn resume-cnn test-cnn test_cnn cnn-pipeline train-ast ast-pipeline test-ast pytest-ast
+.PHONY: train-rnn resume-rnn rnn-pipeline precompute-features gui package-gui summarize-data debug debug-samples download-archive slice-chmusic slice-film slice-nonmusic splice-movie clean clean-data clean-cache clean-ast clean-sed help test-rnn test_rnn delete-silent plot-curves evaluate-models train-cnn resume-cnn test-cnn test_cnn cnn-pipeline train-ast ast-pipeline test-ast pytest-ast build-manifest build-mixtures separate-cass extract-sed-embeddings train-sed train-lora eval-sed sed-pipeline run-ablations pytest-all
 
 PYTHON ?= $(shell if [ -f "venv/bin/python" ]; then echo "venv/bin/python"; else echo "python3"; fi)
 
 help:
 	@echo "Soundtrack Classifier Makefile"
+	@echo ""
+	@echo "Usage (Four-Stage Cached-Embedding SED - MERT/CultureMERT + BEATs + BiGRU):"
+	@echo "  make build-manifest          Build unified leakage-free JSONL/Parquet manifest"
+	@echo "  make build-mixtures          Synthesize 10s degraded polyphonic mixtures (24 kHz / 75 Hz)"
+	@echo "  make separate-cass input=... Run Stage 0 BandIt (DnR) separation with 0.85 MX blend"
+	@echo "  make extract-sed-embeddings  Extract & cache multi-layer MERT/CultureMERT + BEATs embeddings"
+	@echo "  make train-sed               Stage 1: Train frozen-backbone DualResolutionFusionSED (MPS FP32)"
+	@echo "  make train-lora              Stage 2: Optional LoRA fine-tuning on MERT attention projections"
+	@echo "  make eval-sed                Evaluate SED model (mAP, Macro-F1, PSDS, high-risk confusions)"
+	@echo "  make sed-pipeline phase=...  Run unified SED pipeline CLI (manifest|mix|embed|train|lora|eval|score|all)"
+	@echo "  make run-ablations           Dry-run or execute the 5-stage ablation sequence"
+	@echo "  make clean-sed               Clean SED generated manifests, mixtures, caches, and BandIt stems"
+	@echo "  make pytest-all              Run complete unit & integration test suite (USE_TF=0)"
 	@echo ""
 	@echo "Usage (Archival CRNN - 6-10s Window & 2-Channel HPSS+CQT):"
 	@echo "  make train-rnn               Train the Archival CRNN with dynamic 6-8s crops"
@@ -43,7 +56,7 @@ debug-samples: debug
 
 download-archive:
 	@echo "Downloading Chinese Music Archive recordings..."
-	PYTHONPATH=src $(PYTHON) scripts/download_ch_music_archive.py
+	PYTHONPATH=src $(PYTHON) scripts/data/download_ch_music_archive.py
 
 slice-chmusic:
 	@echo "Slicing ChMusic dataset into data/train/..."
@@ -57,7 +70,7 @@ slice-nonmusic: slice-film
 
 splice-movie:
 	@echo "Splicing film video into 15-minute MP4 clips..."
-	PYTHONPATH=src $(PYTHON) scripts/splice_movie.py
+	PYTHONPATH=src $(PYTHON) scripts/legacy/splice_movie.py
 
 train-rnn:
 	@echo "Starting Archival CRNN training pipeline with dynamic 6-8s crops..."
@@ -129,7 +142,12 @@ clean-ast:
 	rm -rf data/stems
 	@echo "AST cache cleaned."
 
-clean-data: clean-ast
+clean-sed:
+	@echo "Cleaning up SED generated manifests, mixtures, embedding caches, and BandIt stems..."
+	rm -rf data/manifests data/mixtures data/cache/embeddings data/stems/bandit
+	@echo "SED cache cleaned."
+
+clean-data: clean-ast clean-sed
 	@echo "Cleaning up precomputed feature caches and intermediate data..."
 	rm -rf data/features_cqt_hpss
 	rm -rf data/debug
@@ -140,7 +158,7 @@ clean: clean-cache clean-data
 
 delete-silent:
 	@echo "Deleting silent clips..."
-	PYTHONPATH=src $(PYTHON) scripts/delete_silent_clips.py
+	PYTHONPATH=src $(PYTHON) scripts/legacy/delete_silent_clips.py
 
 
 # ==============================================================================
@@ -207,3 +225,53 @@ test-ast:
 pytest-ast:
 	@echo "Running AST test suite..."
 	PYTHONPATH=src venv/bin/pytest tests/test_ast.py -v
+
+# ==============================================================================
+# Four-Stage Cached-Embedding SED Pipeline Commands
+# ==============================================================================
+sed_env = USE_TF=0 USE_TORCH=1 PYTHONPATH=src
+sed_mert ?= mert
+sed_cache_dir ?= data/cache/embeddings
+sed_checkpoint ?= models/fusion_sed_best.pt
+sed_mix_ratio ?= 0.85
+ablation_stage ?= all
+
+build-manifest:
+	$(sed_env) $(PYTHON) src/data/build_manifest.py
+
+build-mixtures:
+	$(sed_env) $(PYTHON) src/data/mixer.py
+
+separate-cass:
+	@if [ -z "$(input)" ]; then \
+		echo "Error: input is not set. Usage: make separate-cass input=\"path/to/film.wav\""; \
+		exit 1; \
+	fi
+	$(sed_env) $(PYTHON) src/preprocess/separate_cass.py --input "$(input)" --stem-mix-ratio $(sed_mix_ratio)
+
+extract-sed-embeddings:
+	$(sed_env) $(PYTHON) src/features/extract_embeddings.py --mert-model $(sed_mert) --output-dir $(sed_cache_dir)
+
+train-sed:
+	$(sed_env) $(PYTHON) src/train_sed.py --cache-dir $(sed_cache_dir) --checkpoint $(sed_checkpoint)
+
+train-lora:
+	$(sed_env) $(PYTHON) src/train_lora.py --mert-model $(sed_mert) --stage1-checkpoint $(sed_checkpoint)
+
+eval-sed:
+	$(sed_env) $(PYTHON) src/eval/metrics.py --checkpoint $(sed_checkpoint) --cache-manifest $(sed_cache_dir)/cache_manifest.json
+
+sed_phase ?= all
+
+sed-pipeline:
+	@if [ -z "$(input)" ]; then \
+		$(sed_env) $(PYTHON) scripts/cli/sed_pipeline.py --phase $(sed_phase); \
+	else \
+		$(sed_env) $(PYTHON) scripts/cli/sed_pipeline.py "$(input)" --phase $(sed_phase); \
+	fi
+
+run-ablations:
+	$(sed_env) $(PYTHON) scripts/cli/run_ablations.py --stage $(ablation_stage) --dry-run
+
+pytest-all:
+	$(sed_env) $(PYTHON) -m pytest tests/ -v

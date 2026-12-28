@@ -6,8 +6,8 @@ import shutil
 import argparse
 from pathlib import Path
 
-# Ensure src/ is in sys.path when invoked directly as `python3 scripts/slice_chmusic.py`
-repo_root = Path(__file__).resolve().parent.parent
+# Ensure src/ is in sys.path when invoked directly as `python3 scripts/data/slice_chmusic.py`
+repo_root = Path(__file__).resolve().parents[2]
 src_dir = str(repo_root / "src")
 if src_dir not in sys.path:
     sys.path.insert(0, src_dir)

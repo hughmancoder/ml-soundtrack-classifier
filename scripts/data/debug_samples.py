@@ -32,7 +32,7 @@ import librosa
 import matplotlib.pyplot as plt
 
 # Ensure src/ is in sys.path
-repo_root = Path(__file__).resolve().parent.parent
+repo_root = Path(__file__).resolve().parents[2]
 src_dir = str(repo_root / "src")
 if src_dir not in sys.path:
     sys.path.insert(0, src_dir)

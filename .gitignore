@@ -1,24 +1,44 @@
 # ──────────────────────────────────────────────
-# Data & Audio Assets
+# Data & Audio Assets (root data/ only; keeps src/data/ & scripts/data/ tracked)
 # ──────────────────────────────────────────────
-data/train/
-data/test/
-data/raw/
-data/sample/
+/data/
+/downloads/
 *.wav
 *.mp3
 *.flac
 *.ogg
 *.aiff
+*.m4a
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.m4v
+*.webm
+*.parquet
+*.npz
+*.npy
+*.h5
+*.hdf5
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+*.crdownload
+*.part
 
 # ──────────────────────────────────────────────
 # Trained Models & Checkpoints
 # ──────────────────────────────────────────────
-models/
+/models/
 *.pt
 *.pth
 *.ckpt
 *.onnx
+*.safetensors
+*.bin
 
 # ──────────────────────────────────────────────
 # Python

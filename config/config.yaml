@@ -189,3 +189,154 @@ ast:
     annotation_csv: "reports/ast_inference_eval_come_drink_with_me.csv"
     cuesheet: "data/test/come-drink-with-me/Film Music Cue Sheet for Come Drink with Me (English) - English Version.csv"
     mapping: "data/test/come-drink-with-me/instrument_mapping.json"
+
+# ==============================================================================
+# Four-Stage Cached-Embedding SED Pipeline (MERT/CultureMERT + BEATs + BiGRU)
+# ==============================================================================
+sed:
+  # Canonical 11-class multi-label SED taxonomy (non-music = all-zero vector)
+  classes:
+    - sheng
+    - dizi
+    - erhu
+    - pipa
+    - suona
+    - guzheng
+    - yangqin
+    - percussion
+    - strings
+    - woodwind
+    - brass
+
+  chinese_classes:
+    - sheng
+    - dizi
+    - erhu
+    - pipa
+    - suona
+    - guzheng
+    - yangqin
+
+  western_classes:
+    - percussion
+    - strings
+    - woodwind
+    - brass
+
+  manifest:
+    chmusic_dir: "data/raw/ChMusic/Musics"
+    openmic_dir: "data/openmic-2018"
+    train_dir: "data/train"
+    gold_wuxia_dir: "data/gold_wuxia_eval"
+    background_dir: "data/raw/background"
+    chmusic_map: "chmusic_class_map.hjson"
+    manifest_path: "data/manifests/unified_manifest.jsonl"
+    parquet_path: "data/manifests/unified_manifest.parquet"
+    chmusic_val_tracks: [4]
+    chmusic_test_tracks: [5]
+
+  mixer:
+    sample_rate: 24000
+    duration_sec: 10.0
+    fps: 75
+    min_sources: 1
+    max_sources: 4
+    bg_noise_prob: 0.35
+    loudness_jitter_db: [-10.0, 4.0]
+    activity_rms_db: -40.0
+    output_dir: "data/mixtures"
+    shard_size: 256
+    seed: 42
+
+  archival_fx:
+    academy_curve_prob: 0.7
+    hp_range_hz: [40.0, 100.0]
+    hf_rolloff_range_hz: [1600.0, 4000.0]
+    hf_atten_8k_db_range: [-28.0, -10.0]
+    saturation_prob: 0.6
+    saturation_drive_range: [1.1, 2.8]
+    wow_flutter_prob: 0.5
+    hiss_prob: 0.7
+    hiss_snr_db_range: [24.0, 46.0]
+    crackle_prob: 0.4
+    hum_prob: 0.4
+    hum_freq_hz: 50.0
+    hum_level_db_range: [-48.0, -32.0]
+    filter_augment_prob: 0.6
+    filter_augment_db_range: [-6.0, 6.0]
+    filter_augment_bands: [3, 6]
+    mixup_prob: 0.5
+
+  separation:
+    backend: "bandit"
+    checkpoint: null
+    stem_mix_ratio: 0.85
+    output_dir: "data/stems/bandit"
+    chunk_sec: 30.0
+    overlap_sec: 2.0
+
+  embeddings:
+    mert_model_id: "m-a-p/MERT-v1-95M"
+    culture_mert_model_id: "ntua-slp/CultureMERT-95M"
+    beats_checkpoint: null
+    use_beats: true
+    use_cqt_hpss: false
+    device: "mps"
+    fp16: false
+    storage_dtype: "float16"
+    batch_size: 8
+    cache_dir: "data/cache/embeddings"
+
+  model:
+    mert_num_layers: 13
+    mert_dim: 768
+    beats_dim: 768
+    beats_proj_dim: 256
+    cqt_proj_dim: 128
+    gru_hidden_size: 256
+    gru_layers: 2
+    dropout: 0.3
+    pooling: "linear_softmax"
+    use_layer_weights: true
+
+  training:
+    epochs: 50
+    batch_size: 32
+    lr: 0.0005
+    weight_decay: 0.01
+    early_stopping_patience: 10
+    loss: "asl"
+    asl_gamma_neg: 4.0
+    asl_gamma_pos: 0.0
+    asl_clip: 0.05
+    frame_loss_weight: 1.0
+    clip_loss_weight: 1.0
+    mixup_prob: 0.5
+    checkpoint_path: "models/fusion_sed_best.pt"
+
+  lora:
+    r: 8
+    alpha: 16
+    dropout: 0.1
+    target_modules: ["q_proj", "k_proj", "v_proj", "out_proj"]
+    lr_lora: 0.0001
+    lr_head: 0.0003
+    epochs: 15
+    early_stopping_patience: 5
+    checkpoint_path: "models/fusion_sed_lora_best.pt"
+
+  postprocess:
+    fps: 75.0
+    default_onset_thr: 0.55
+    default_offset_thr: 0.30
+    median_window_sec: 0.35
+    min_duration_sec: 0.25
+    merge_gap_sec: 0.15
+
+  eval:
+    high_risk_pairs:
+      - ["erhu", "strings"]
+      - ["dizi", "woodwind"]
+      - ["suona", "brass"]
+      - ["yangqin", "guzheng"]
+    report_dir: "reports/sed"

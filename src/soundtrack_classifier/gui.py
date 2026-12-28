@@ -60,6 +60,11 @@ class GUISettings:
     _ast_post = _ast_cfg.get("postprocessing", {})
     _ast_sep = _ast_cfg.get("separation", {})
 
+    _sed_cfg = _cfg.get("sed", {})
+    _sed_post = _sed_cfg.get("postprocess", {})
+    _sed_sep = _sed_cfg.get("separation", {})
+    _sed_mix = _sed_cfg.get("mixer", {})
+
     SERVER_PORT = 7860
     SERVER_NAME = "127.0.0.1"
     SHARE_PUBLIC = False
@@ -67,6 +72,7 @@ class GUISettings:
     # Model Architectures
     MODEL_TYPES = [
         "AST (Foundation Transformer)",
+        "Fusion SED (MERT/CultureMERT + BiGRU)",
         # "Archival CRNN",
         # "CNN (ResNet-50)"
     ]
@@ -95,11 +101,23 @@ class GUISettings:
     AST_MAX_ENTROPY = float(_ast_post.get("max_normalized_entropy", 0.80))
     AST_MIN_CONFIDENCE = float(_ast_post.get("min_confidence_gate", 0.40))
 
+    # Inference Tuning (Fusion SED - 75 Hz Dual-Resolution)
+    SED_WINDOW_SEC = float(_sed_mix.get("duration_sec", 10.0))
+    SED_HOP_SEC = 5.0
+    SED_FPS = float(_sed_post.get("fps", 75.0))
+    SED_ONSET_THR = float(_sed_post.get("default_onset_thr", 0.55))
+    SED_OFFSET_THR = float(_sed_post.get("default_offset_thr", 0.30))
+    SED_MEDIAN_SEC = float(_sed_post.get("median_window_sec", 0.35))
+    SED_MIN_DUR_SEC = float(_sed_post.get("min_duration_sec", 0.25))
+    SED_MERGE_GAP_SEC = float(_sed_post.get("merge_gap_sec", 0.15))
+    SED_STEM_MIX_RATIO = float(_sed_sep.get("stem_mix_ratio", 0.85))
+
     # UI Layout
     TABLE_ROW_COUNT = 50
 
 
 # Model Imports
+from models.sed_inference import run_sed_inference  # noqa: E402
 from soundtrack_classifier.ast.inference import run_ast_inference  # noqa: E402
 from soundtrack_classifier.ast.separation import FilmStemSeparator  # noqa: E402
 
@@ -153,6 +171,10 @@ def get_available_models(model_type="AST (Foundation Transformer)"):
 
     all_models = sorted([f for f in os.listdir(models_dir) if f.endswith('.pt')])
 
+    if "SED" in model_type.upper() or "FUSION" in model_type.upper():
+        sed_models = [f for f in all_models if any(k in f.lower() for k in ("sed", "fusion", "lora"))]
+        return sed_models if sed_models else ["fusion_sed_best.pt"]
+
     # AST foundation model checkpoint selection
     ast_models = [f for f in all_models if "ast" in f.lower() or "probing" in f.lower()]
     return ast_models if ast_models else ["ast_probing_head.pt"]
@@ -169,6 +191,11 @@ def get_default_model(model_type="AST (Foundation Transformer)"):
     models = get_available_models(model_type)
     if not models:
         return None
+    if "SED" in model_type.upper() or "FUSION" in model_type.upper():
+        for pref in ("fusion_sed_lora_best.pt", "fusion_sed_best.pt"):
+            if pref in models:
+                return pref
+        return models[0]
     if "ast_probing_head.pt" in models:
         return "ast_probing_head.pt"
     return models[0]
@@ -203,6 +230,7 @@ def run_gradio_inference(
     model_filename=None,
     model_type="AST (Foundation Transformer)",
     isolate_stems=False,
+    stem_mix_ratio=None,
     p_high=None,
     p_low=None,
     min_duration=None,
@@ -242,8 +270,8 @@ def run_gradio_inference(
         s = int(sec % 60)
         return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
 
-    # Phase 5: Stem Separation (HTDemucs) if option selected
-    if isolate_stems:
+    # Phase 5: Stem Separation (HTDemucs) if option selected for legacy AST pipeline
+    if isolate_stems and not ("SED" in model_type.upper() or "FUSION" in model_type.upper()):
         progress(0.08, desc="Phase 5: Isolating musical score stem (HTDemucs)...")
         print(f"\n[Phase 5 Stem Separation] Running HTDemucs on: {audio_path}")
         try:
@@ -261,9 +289,50 @@ def run_gradio_inference(
     try:
         rows = []
         # =====================================================================
+        # 0. Fusion SED (MERT/CultureMERT + optional BEATs/HPSS + BiGRU)
+        # =====================================================================
+        if "SED" in model_type.upper() or "FUSION" in model_type.upper():
+            eff_on = float(p_high if p_high is not None else GUISettings.SED_ONSET_THR)
+            eff_off = float(p_low if p_low is not None else GUISettings.SED_OFFSET_THR)
+            eff_median = float(median_filter_sec if median_filter_sec is not None else GUISettings.SED_MEDIAN_SEC)
+            eff_min_dur = float(min_duration if min_duration is not None else GUISettings.SED_MIN_DUR_SEC)
+            eff_window = float(window_sec if window_sec is not None else GUISettings.SED_WINDOW_SEC)
+            eff_hop = float(hop_sec if hop_sec is not None else GUISettings.SED_HOP_SEC)
+            eff_ratio = float(stem_mix_ratio if stem_mix_ratio is not None else GUISettings.SED_STEM_MIX_RATIO)
+
+            events = run_sed_inference(
+                audio_path=audio_path,
+                model_path=model_path,
+                isolate_stems=isolate_stems,
+                stem_mix_ratio=eff_ratio,
+                window_sec=eff_window,
+                hop_sec=eff_hop,
+                fps=GUISettings.SED_FPS,
+                onset_thr=eff_on,
+                offset_thr=eff_off,
+                median_window_sec=eff_median,
+                min_duration_sec=eff_min_dur,
+                merge_gap_sec=GUISettings.SED_MERGE_GAP_SEC,
+                device=device,
+                progress_callback=lambda ratio, msg: progress(ratio, desc=msg),
+                config=config,
+            )
+
+            for ev in events:
+                conf_val = ev["confidence"]
+                conf_str = f"{conf_val * 100:.1f}%" if conf_val <= 1.0 else f"{conf_val:.2f}"
+                rows.append({
+                    "Start Time": format_time(ev["start_time"]),
+                    "End Time": format_time(ev["end_time"]),
+                    "Duration": f"{ev['duration']:.2f}s",
+                    "Instrument": ev["instrument"],
+                    "Confidence": conf_str,
+                })
+
+        # =====================================================================
         # 1. AST (Transformer Foundation Model Probing)
         # =====================================================================
-        if "AST" in model_type.upper() or "TRANSFORMER" in model_type.upper():
+        elif "AST" in model_type.upper() or "TRANSFORMER" in model_type.upper():
             eff_p_high = float(p_high if p_high is not None else GUISettings.AST_P_HIGH)
             eff_p_low = float(p_low if p_low is not None else GUISettings.AST_P_LOW)
             eff_median = float(median_filter_sec if median_filter_sec is not None else GUISettings.AST_MEDIAN_FILTER_SEC)
@@ -503,8 +572,13 @@ def create_app():
                 with gr.Accordion("Inference & Pipeline Options", open=False):
                     isolate_stems_cb = gr.Checkbox(
                         value=GUISettings.AST_SEPARATION_ENABLED,
-                        label="Isolate Music Stem with HTDemucs (Phase 5 Stem Separation)",
-                        info="Separates dialogue (a_DX) and Foley/SFX (a_FX) from soundtrack music (a_MX) before classification. Recommended for full cinematic film soundtracks."
+                        label="Isolate Music Stem (BandIt DnR / HTDemucs)",
+                        info="Separates dialogue (DX) and Foley/SFX (FX) from soundtrack music (MX) before classification. Recommended for full cinematic film soundtracks."
+                    )
+                    stem_mix_ratio_slider = gr.Slider(
+                        minimum=0.0, maximum=1.0, value=GUISettings.SED_STEM_MIX_RATIO, step=0.05,
+                        label="Music Stem Blend Ratio (Fusion SED)",
+                        info="1.0 = pure MX stem, 0.85 = 85% MX + 15% original mono (recommended), 0.0 = raw mono"
                     )
                     with gr.Row():
                         p_high_slider = gr.Slider(
@@ -573,6 +647,17 @@ def create_app():
             models = get_available_models(selected_type)
             default_m = get_default_model(selected_type)
 
+            if "SED" in selected_type.upper() or "FUSION" in selected_type.upper():
+                return (
+                    gr.Dropdown(choices=models, value=default_m, label=f"Select {selected_type} Checkpoint"),
+                    GUISettings.SED_ONSET_THR,
+                    GUISettings.SED_OFFSET_THR,
+                    GUISettings.SED_MIN_DUR_SEC,
+                    GUISettings.SED_MEDIAN_SEC,
+                    GUISettings.SED_WINDOW_SEC,
+                    GUISettings.SED_HOP_SEC,
+                )
+
             return (
                 gr.Dropdown(choices=models, value=default_m, label=f"Select {selected_type} Checkpoint"),
                 GUISettings.AST_P_HIGH,
@@ -631,6 +716,7 @@ def create_app():
                 model_dropdown,
                 model_type_radio,
                 isolate_stems_cb,
+                stem_mix_ratio_slider,
                 p_high_slider,
                 p_low_slider,
                 min_duration_slider,

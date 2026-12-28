@@ -5,6 +5,13 @@ from typing import Any, Dict, Optional
 import numpy as np
 import scipy.signal as signal
 
+from data.archival_fx import (
+    ArchivalFXChain,
+    apply_optical_saturation,
+    generate_pink_noise,
+    mix_noise_at_snr,
+)
+
 try:
     import soundfile as sf
 except ImportError:
@@ -18,20 +25,25 @@ except ImportError:
 
 class SyntheticDegradation:
     """
-    Applies subtle synthetic archival audio degradation mimicking 1960s Shaw Brothers optical film soundtracks.
+    Applies synthetic archival audio degradation mimicking 1960s Shaw Brothers optical film soundtracks.
 
-    Optical Sound Channel Simulation:
-    - Low-pass filter (default: 5.5 kHz Butterworth) bounded by optical slit physics.
-    - High-pass filter (default: 80-100 Hz) removing subsonic rumbles.
-    - Mild non-linear tanh saturation simulating 35mm optical emulsion print compression.
-    - Subtle optical film surface noise & projector mains hum (50/60 Hz) mixed at gentle SNR (default: 32-42 dB).
-    - Optional soundstage reverberation simulating reflective 1960s Hong Kong studios.
+    Reuses optical DSP primitives from `data.archival_fx`. Supports two modes:
+    - Default legacy mode (`stochastic_academy=False`): deterministic Butterworth bandpass,
+      subtle tanh saturation, optical hiss/hum, and optional pedalboard soundstage reverb.
+    - Stochastic SED mode (`stochastic_academy=True`): delegates to `ArchivalFXChain`
+      (randomized Academy Curve, wow/flutter, saturation, hiss/crackle/hum, FilterAugment).
     """
 
     def __init__(self, sr: int = 22050, config: Optional[Dict[str, Any]] = None, **kwargs):
         self.sr = int(sr)
         cfg = dict(config or {})
         cfg.update(kwargs)
+
+        # Optional upgrade toggle to delegate to the stochastic ArchivalFXChain
+        self.stochastic_academy = bool(cfg.get("stochastic_academy", False))
+        self.fx_chain: Optional[ArchivalFXChain] = None
+        if self.stochastic_academy:
+            self.fx_chain = ArchivalFXChain(sr=self.sr, config=cfg.get("archival_fx", cfg))
 
         # 1. Optical Channel Filter Parameters
         self.lowpass_cutoff_hz = float(cfg.get("lowpass_cutoff_hz", 5500.0))
@@ -126,17 +138,9 @@ class SyntheticDegradation:
         if hum_std > 1e-6:
             hum = hum / hum_std
 
-        # 2. Continuous optical film grain hiss (gentle warm pink noise)
-        white = np.random.normal(0, 1, num_samples).astype(np.float32)
-        b = [0.049922035, -0.095993537, 0.050612699, -0.004408786]
-        a = [1.0, -2.494956002, 2.017265875, -0.522189400]
-        try:
-            hiss = signal.lfilter(b, a, white)
-        except Exception:
-            hiss = white
-        hiss_std = np.std(hiss)
-        if hiss_std > 1e-6:
-            hiss = hiss / hiss_std
+        # 2. Continuous optical film grain hiss (reuses shared pink noise generator)
+        rng = np.random.default_rng(random.getrandbits(32))
+        hiss = generate_pink_noise(num_samples, rng)
 
         # 3. Very sparse, gentle dust ticks (controlled by crackle_probability)
         crackle = np.zeros(num_samples, dtype=np.float32)
@@ -160,37 +164,34 @@ class SyntheticDegradation:
         """
         if self.saturation_drive <= 1.0:
             return audio
-        drive = float(self.saturation_drive)
-        # tanh(drive * x) / drive maintains unity derivative at zero amplitude (no artificial volume boost)
-        return np.tanh(drive * audio) / drive
+        out, _ = apply_optical_saturation(
+            audio,
+            rng=None,
+            drive=float(self.saturation_drive),
+            asymmetry=0.0,
+        )
+        return out
 
     def mix_at_snr(self, audio: np.ndarray, noise: np.ndarray, snr_db: float) -> np.ndarray:
         """
         Scales and mixes noise with audio at a target Signal-to-Noise Ratio (in dB).
         """
-        sig_power = float(np.mean(audio ** 2))
-        if sig_power < 1e-7:
-            # For near-silent clips, inject a very faint ambient bed (-55 dBFS)
-            faint_target = 10.0 ** (-(snr_db + 15.0) / 10.0)
-            noise_power = float(np.mean(noise ** 2))
-            scale = np.sqrt(faint_target / (noise_power + 1e-9))
-            return audio + noise * scale
-
-        noise_power = float(np.mean(noise ** 2))
-        if noise_power < 1e-9:
-            return audio
-
-        target_noise_power = sig_power / (10.0 ** (snr_db / 10.0))
-        scale = np.sqrt(target_noise_power / (noise_power + 1e-9))
-        return audio + noise * scale
+        return mix_noise_at_snr(audio, noise, snr_db)
 
     def apply(self, audio_array: np.ndarray) -> np.ndarray:
         """
-        Applies the complete optical sound channel degradation pipeline.
-        Noise is mixed with audio and filtered through the optical sound head
-        so it blends naturally into the audio bed without harsh digital high frequencies.
+        Applies the optical sound channel degradation pipeline.
         """
         audio = np.asarray(audio_array, dtype=np.float32)
+
+        # Optional stochastic Academy Curve + wow/flutter + FilterAugment chain
+        if self.stochastic_academy and self.fx_chain is not None:
+            if self.reverb_board is not None:
+                try:
+                    audio = self.reverb_board(audio, self.sr)
+                except Exception:
+                    pass
+            return self.fx_chain.apply(audio, seed=random.getrandbits(32))
 
         # 1. Soundstage Spatial Reverb (subtle room acoustics)
         if self.reverb_board is not None:
