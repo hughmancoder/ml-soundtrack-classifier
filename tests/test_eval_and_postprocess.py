@@ -168,12 +168,33 @@ def test_detect_nonmusic_and_dialogue_events():
 def test_gui_app_builds_and_ablation_dry_run():
     from types import SimpleNamespace
 
-    from soundtrack_classifier.gui import GUISettings, _resolve_file_path, create_app, reset_settings
+    from soundtrack_classifier.gui import (
+        DEFAULT_PRESET,
+        PRESETS,
+        GUISettings,
+        _resolve_file_path,
+        apply_preset,
+        create_app,
+        reset_all_settings,
+        reset_settings,
+    )
 
     assert any("SED" in m for m in GUISettings.MODEL_TYPES)
     assert all("AST" not in m for m in GUISettings.MODEL_TYPES)
     defaults = reset_settings()
     assert defaults == (True, 0.85, 0.55, 0.30, 0.25, 0.35, 10.0, 5.0, True)
+    assert list(PRESETS.keys()) == [
+        "Full film (default)",
+        "Dialogue-heavy / sword fights",
+        "Rapid Peking opera percussion",
+        "Clean music / solo excerpt",
+    ]
+    assert apply_preset("Full film (default)")[:9] == (True, 0.85, 0.55, 0.30, 0.25, 0.35, 10.0, 5.0, True)
+    assert apply_preset("Dialogue-heavy / sword fights")[:9] == (True, 0.90, 0.65, 0.35, 0.50, 0.40, 10.0, 5.0, True)
+    assert apply_preset("Rapid Peking opera percussion")[:9] == (True, 0.85, 0.50, 0.25, 0.20, 0.20, 10.0, 2.5, True)
+    assert apply_preset("Clean music / solo excerpt")[:9] == (False, 0.00, 0.45, 0.25, 0.25, 0.25, 10.0, 5.0, False)
+    assert apply_preset("unknown")[:9] == defaults
+    assert reset_all_settings() == (DEFAULT_PRESET, *apply_preset(DEFAULT_PRESET))
     app = create_app()
     assert app is not None
     if hasattr(app, "validate_queue_settings"):

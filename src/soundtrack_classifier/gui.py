@@ -84,6 +84,77 @@ class GUISettings:
     TABLE_ROW_COUNT = 10
 
 
+DEFAULT_PRESET = "Full film (default)"
+
+PRESETS = {
+    "Full film (default)": {
+        "isolate_stems": GUISettings.SED_ISOLATE_STEMS,
+        "stem_mix_ratio": GUISettings.SED_STEM_MIX_RATIO,
+        "onset_thr": GUISettings.SED_ONSET_THR,
+        "offset_thr": GUISettings.SED_OFFSET_THR,
+        "min_duration": GUISettings.SED_MIN_DUR_SEC,
+        "median_filter": GUISettings.SED_MEDIAN_SEC,
+        "window_sec": GUISettings.SED_WINDOW_SEC,
+        "hop_sec": GUISettings.SED_HOP_SEC,
+        "include_nonmusic": GUISettings.SED_INCLUDE_NONMUSIC,
+        "note": "Balanced for mixed score, speech, and sword foley.",
+    },
+    "Dialogue-heavy / sword fights": {
+        "isolate_stems": True,
+        "stem_mix_ratio": 0.90,
+        "onset_thr": 0.65,
+        "offset_thr": 0.35,
+        "min_duration": 0.50,
+        "median_filter": 0.40,
+        "window_sec": 10.0,
+        "hop_sec": 5.0,
+        "include_nonmusic": True,
+        "note": "Suppresses transient steel clangs and shouting false positives.",
+    },
+    "Rapid Peking opera percussion": {
+        "isolate_stems": True,
+        "stem_mix_ratio": 0.85,
+        "onset_thr": 0.50,
+        "offset_thr": 0.25,
+        "min_duration": 0.20,
+        "median_filter": 0.20,
+        "window_sec": 10.0,
+        "hop_sec": 2.5,
+        "include_nonmusic": True,
+        "note": "Tighter median filter and smaller hop preserve fast hits.",
+    },
+    "Clean music / solo excerpt": {
+        "isolate_stems": False,
+        "stem_mix_ratio": 0.00,
+        "onset_thr": 0.45,
+        "offset_thr": 0.25,
+        "min_duration": 0.25,
+        "median_filter": 0.25,
+        "window_sec": 10.0,
+        "hop_sec": 5.0,
+        "include_nonmusic": False,
+        "note": "Faster inference when speech and foley are absent.",
+    },
+}
+
+
+def apply_preset(preset_name: str = DEFAULT_PRESET):
+    """Return all Settings values + note markdown for a named preset."""
+    cfg = PRESETS.get(preset_name) or PRESETS[DEFAULT_PRESET]
+    return (
+        cfg["isolate_stems"],
+        cfg["stem_mix_ratio"],
+        cfg["onset_thr"],
+        cfg["offset_thr"],
+        cfg["min_duration"],
+        cfg["median_filter"],
+        cfg["window_sec"],
+        cfg["hop_sec"],
+        cfg["include_nonmusic"],
+        f"*{cfg['note']}*",
+    )
+
+
 def reset_settings():
     """Return default Fusion SED Settings values in exact GUI widget order."""
     return (
@@ -97,6 +168,11 @@ def reset_settings():
         GUISettings.SED_HOP_SEC,
         GUISettings.SED_INCLUDE_NONMUSIC,
     )
+
+
+def reset_all_settings():
+    """Reset the Preset dropdown, all Settings controls, and note to default."""
+    return (DEFAULT_PRESET, *apply_preset(DEFAULT_PRESET))
 
 
 def get_ffmpeg_binary():
@@ -382,6 +458,26 @@ body, .gradio-container {
 #settings-accordion .head label > span {
     white-space: nowrap !important;
 }
+#preset-note {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 0 4px 0 !important;
+    margin: -4px 0 4px 0 !important;
+}
+#preset-note > div,
+#preset-note .prose {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+#preset-note p {
+    font-size: 0.82rem !important;
+    color: #737373 !important;
+    margin: 0 !important;
+}
 #events-table table {
     width: 100% !important;
     border-collapse: collapse !important;
@@ -468,6 +564,17 @@ def create_app():
             audio_player = gr.Audio(label="Preview", interactive=False)
 
         with gr.Accordion("Settings", open=False, elem_id="settings-accordion"):
+            preset_dropdown = gr.Dropdown(
+                choices=list(PRESETS.keys()),
+                value=DEFAULT_PRESET,
+                label="Preset",
+                interactive=True,
+                elem_id="preset-select",
+            )
+            preset_note = gr.Markdown(
+                f"*{PRESETS[DEFAULT_PRESET]['note']}*",
+                elem_id="preset-note",
+            )
             with gr.Row():
                 isolate_stems_cb = gr.Checkbox(
                     value=GUISettings.SED_ISOLATE_STEMS,
@@ -563,9 +670,10 @@ def create_app():
         )
 
         reset_btn.click(
-            fn=reset_settings,
+            fn=reset_all_settings,
             inputs=[],
             outputs=[
+                preset_dropdown,
                 isolate_stems_cb,
                 stem_mix_ratio_slider,
                 p_high_slider,
@@ -575,6 +683,7 @@ def create_app():
                 window_sec_slider,
                 hop_sec_slider,
                 include_nonmusic_cb,
+                preset_note,
             ],
         )
 
@@ -600,6 +709,23 @@ def create_app():
             fn=export_csv,
             inputs=results_table,
             outputs=csv_download,
+        )
+
+        preset_dropdown.input(
+            fn=apply_preset,
+            inputs=[preset_dropdown],
+            outputs=[
+                isolate_stems_cb,
+                stem_mix_ratio_slider,
+                p_high_slider,
+                p_low_slider,
+                min_duration_slider,
+                median_filter_slider,
+                window_sec_slider,
+                hop_sec_slider,
+                include_nonmusic_cb,
+                preset_note,
+            ],
         )
 
     app.queue()

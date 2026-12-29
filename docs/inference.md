@@ -35,7 +35,7 @@ The Fusion SED head outputs probabilities for the 11 instrument classes (non-mus
 
 ## 3. Settings Reference
 
-Click **Settings** in the GUI to adjust parameters, or **Reset to Defaults** to restore the tuned film defaults below:
+Click **Settings** in the GUI to choose a **Preset**, fine-tune individual parameters, or click **Reset to Defaults** to restore **Full film (default)**:
 
 | Setting | Default | What It Controls |
 | :--- | :---: | :--- |
@@ -54,12 +54,14 @@ Click **Settings** in the GUI to adjust parameters, or **Reset to Defaults** to 
 
 ## 4. Recommended Presets for Early Martial Arts Films
 
+All four presets below are available directly from the **Preset** dropdown inside **Settings**:
+
 | Scenario | Isolate Stem | Blend | Onset / Offset | Min Dur | Median | Window / Hop | Notes |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | **Full film (default)** | ON | `0.85` | `0.55 / 0.30` | `0.25 s` | `0.35 s` | `10.0 / 5.0 s` | Balanced for mixed score, speech, and sword foley. |
 | **Dialogue-heavy / sword fights** | ON | `0.90` | `0.65 / 0.35` | `0.50 s` | `0.40 s` | `10.0 / 5.0 s` | Suppresses transient steel clangs and shouting false positives. |
 | **Rapid Peking opera percussion** | ON | `0.85` | `0.50 / 0.25` | `0.20 s` | `0.20 s` | `10.0 / 2.5 s` | Tighter median filter and smaller hop preserve fast hits. |
-| **Clean music / solo excerpt** | OFF | `0.00` | `0.45 / 0.25` | `0.25 s` | `0.25 s` | `10.0 / 5.0 s` | Faster inference when speech and foley are absent. |
+| **Clean music / solo excerpt** | OFF | `0.00` | `0.45 / 0.25` | `0.25 s` | `0.25 s` | `10.0 / 5.0 s` | Faster inference when speech and foley are absent (disables `Include Non-Music / Dialogue`). |
 
 ---
 
