@@ -17,9 +17,11 @@ ml-soundtrack-classifier/
 ├── pyproject.toml                      # Package metadata & optional extras (test, lora)
 ├── requirements.txt                    # Python dependencies
 ├── data/                               # GIT-IGNORED (`/data/`): all audio datasets & caches
-├── docs/                               # Architecture, data, DSP, and packaging guides
+├── docs/                               # Architecture, data, training, inference, DSP, and packaging guides
 │   ├── structure.md                    # This file: repo & pipeline structure
 │   ├── data.md                         # Dataset placement, formats, taxonomy & manifest schema
+│   ├── training.md                     # Model checkpoints, training recipes & parameter selection
+│   ├── inference.md                    # GUI & film inference flow, dialogue/nonmusic & tuned presets
 │   ├── degraded_dataset.md             # Stochastic archival optical DSP & legacy chain
 │   ├── package.md                      # Standalone macOS GUI packaging guide
 │   ├── cluster_scale_ml_soundtrack_classifier_implementation_guide.md
@@ -39,6 +41,7 @@ ml-soundtrack-classifier/
 │   │   └── run_ablations.py            # 5-stage controlled SED ablation runner
 │   ├── data/                           # One-off dataset download, slicing, audit & debug scripts
 │   │   ├── download_ch_music_archive.py
+│   │   ├── download_openmic_subset.py  # Disk-smart balanced OpenMIC-2018 subset extractor
 │   │   ├── slice_chmusic.py
 │   │   ├── slice_film.py
 │   │   ├── slice_nonmusic.py           # Backwards-compat wrapper -> slice_film.py
@@ -112,7 +115,7 @@ Every pipeline follows the same clean three-layer split:
    - `scripts/cli/ast_pipeline.py` — Legacy 7-phase AST / MERT+CLAP pipeline
    - `scripts/cli/rnn_pipeline.py` — Legacy Archival CRNN streaming inference pipeline
    - `scripts/cli/run_ablations.py` — 5-stage controlled ablation runner
-3. **Config & Task Entrypoints (`config/config.yaml` + `Makefile`)** — Centralized YAML parameters and one-line `make` targets (e.g., `make sed-pipeline sed_phase=all`, `make build-manifest`, `make gui`, `make pytest-all`).
+3. **Config & Task Entrypoints (`config/config.yaml` + `Makefile`)** — Centralized YAML parameters and one-line `make` targets (e.g., `make download-openmic`, `make summarize-data`, `make sed-pipeline sed_phase=all`, `make gui`, `make test`).
 
 > **Note on macOS `transformers` + `pyarrow`:** Pipeline scripts and `Makefile` SED targets set `USE_TF=0 USE_TORCH=1 PYTHONPATH=src` to prevent TensorFlow/Keras symbol conflicts with `torch` and `pyarrow`.
 

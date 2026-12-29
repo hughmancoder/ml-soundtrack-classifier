@@ -405,11 +405,13 @@ def compute_psds_from_frame_probs(
 def evaluate_cached_checkpoint(
     checkpoint_path: str,
     cache_manifest_path: str,
+    extra_cache_manifests: Optional[Sequence[str]] = None,
     split: str = "test",
     device: Optional[str] = None,
     report_out: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Evaluates a trained DualResolutionFusionSED checkpoint on a cached split."""
+    """Evaluates a trained DualResolutionFusionSED checkpoint across one or more cached splits."""
+    import gc
     import torch
     from features.extract_embeddings import resolve_device
     from models.fusion_sed import DualResolutionFusionSED
@@ -421,13 +423,7 @@ def evaluate_cached_checkpoint(
     model.load_state_dict(ckpt["state_dict"])
     model.to(dev).eval()
 
-    with open(cache_manifest_path, "r", encoding="utf-8") as f:
-        cache_meta = json.load(f)
-
-    shard_paths = cache_meta.get("shards", {}).get(split, [])
-    fps = float(cache_meta.get("target_fps", 75.0))
-    duration_sec = float(cache_meta.get("duration_sec", 10.0))
-
+    all_manifests = [cache_manifest_path] + list(extra_cache_manifests or [])
     clip_probs: List[np.ndarray] = []
     clip_true: List[np.ndarray] = []
     clip_mask: List[np.ndarray] = []
@@ -435,28 +431,39 @@ def evaluate_cached_checkpoint(
     frame_probs_map: Dict[str, np.ndarray] = {}
     gt_events_map: Dict[str, List[Dict[str, Any]]] = {}
     durations_map: Dict[str, float] = {}
+    fps = 75.0
 
     with torch.no_grad():
-        for sp in shard_paths:
-            for item in torch.load(sp, weights_only=False):
-                mert = item["mert"].float().unsqueeze(0).to(dev)
-                beats = item["beats"].float().unsqueeze(0).to(dev) if ("beats" in item and model.use_beats) else None
-                cqt = item["cqt_hpss"].float().unsqueeze(0).to(dev) if ("cqt_hpss" in item and model.use_cqt_hpss) else None
+        for mp in all_manifests:
+            with open(mp, "r", encoding="utf-8") as f:
+                cache_meta = json.load(f)
+            shard_paths = cache_meta.get("shards", {}).get(split, [])
+            fps = float(cache_meta.get("target_fps", fps))
+            duration_sec = float(cache_meta.get("duration_sec", 10.0))
 
-                out = model(mert, beats=beats, cqt_hpss=cqt)
-                cp = torch.sigmoid(out["clip_logits"]).squeeze(0).cpu().numpy()
-                fp = torch.sigmoid(out["frame_logits"]).squeeze(0).cpu().numpy()
+            for sp in shard_paths:
+                items = torch.load(sp, weights_only=False)
+                for item in items:
+                    mert = item["mert"].float().unsqueeze(0).to(dev)
+                    beats = item["beats"].float().unsqueeze(0).to(dev) if ("beats" in item and model.use_beats) else None
+                    cqt = item["cqt_hpss"].float().unsqueeze(0).to(dev) if ("cqt_hpss" in item and model.use_cqt_hpss) else None
 
-                clip_probs.append(cp)
-                clip_true.append(item["clip_labels"].numpy())
-                clip_mask.append(item["label_mask"].numpy())
-                sources.append(str(item.get("source_dataset", "unknown")))
+                    out = model(mert, beats=beats, cqt_hpss=cqt)
+                    cp = torch.sigmoid(out["clip_logits"]).squeeze(0).cpu().numpy()
+                    fp = torch.sigmoid(out["frame_logits"]).squeeze(0).cpu().numpy()
 
-                if item.get("frame_events"):
-                    cid = str(item["clip_id"])
-                    frame_probs_map[cid] = fp
-                    gt_events_map[cid] = list(item["frame_events"])
-                    durations_map[cid] = duration_sec
+                    clip_probs.append(cp)
+                    clip_true.append(item["clip_labels"].numpy())
+                    clip_mask.append(item["label_mask"].numpy())
+                    sources.append(str(item.get("source_dataset", "unknown")))
+
+                    if item.get("frame_events"):
+                        cid = str(item["clip_id"])
+                        frame_probs_map[cid] = fp
+                        gt_events_map[cid] = list(item["frame_events"])
+                        durations_map[cid] = duration_sec
+                del items
+                gc.collect()
 
     if not clip_probs:
         return {"error": f"No cached samples found for split='{split}'."}
@@ -494,6 +501,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate Fusion SED model (mAP, Macro-F1, PSDS, high-risk confusions)")
     parser.add_argument("--checkpoint", type=str, default="models/fusion_sed_best.pt", help="SED checkpoint path")
     parser.add_argument("--cache-manifest", type=str, default=None, help="Path to cache_manifest.json")
+    parser.add_argument("--extra-cache-manifest", type=str, nargs="*", default=None, help="Optional extra test cache manifests (e.g. OpenMIC)")
     parser.add_argument("--split", type=str, default="test", choices=["val", "test"], help="Split to evaluate")
     parser.add_argument("--device", type=str, default=None, help="mps | cuda | cpu")
     parser.add_argument("--output", type=str, default="reports/sed/eval_report.json", help="Output JSON report path")
@@ -509,6 +517,7 @@ def main() -> None:
     report = evaluate_cached_checkpoint(
         checkpoint_path=args.checkpoint,
         cache_manifest_path=args.cache_manifest,
+        extra_cache_manifests=args.extra_cache_manifest,
         split=args.split,
         device=args.device,
         report_out=args.output,

@@ -330,6 +330,10 @@ class BandItFilmSeparator:
             if mx_audio.ndim > 1:
                 mx_audio = np.mean(mx_audio, axis=-1)
             stem_paths["music_stem"] = str(music_path)
+            for name in ("dialogue", "effects"):
+                cached_stem = track_out_dir / f"{name}_stem.wav"
+                if cached_stem.exists():
+                    stem_paths[f"{name}_stem"] = str(cached_stem)
             if meta_path.exists():
                 with open(meta_path, "r", encoding="utf-8") as f:
                     actual_backend = str(json.load(f).get("actual_backend", self.backend))

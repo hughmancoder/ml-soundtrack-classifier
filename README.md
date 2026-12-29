@@ -2,7 +2,7 @@
 
 An End-to-End ML Pipeline for Soundtrack Annotation with to classify and localize traditional chinese and western instruments in early film audio for film analysis.
 
-**Docs:** [Structure](docs/structure.md) · [Data Guide](docs/data.md) · [SED Pipeline](docs/methods/sed_pipeline.md) · [Cluster-Scale Guide](docs/cluster_scale_ml_soundtrack_classifier_implementation_guide.md) · [Degraded Dataset](docs/degraded_dataset.md) · [AST](docs/methods/ast_approach.md) · [CRNN](docs/methods/rnn_approach.md) · [CNN](docs/methods/cnn_approach.md) · [Packaging](docs/package.md)
+**Docs:** [Structure](docs/structure.md) · [Data Guide](docs/data.md) · [Training Guide](docs/training.md) · [Inference Guide](docs/inference.md) · [SED Pipeline](docs/methods/sed_pipeline.md) · [Cluster-Scale Guide](docs/cluster_scale_ml_soundtrack_classifier_implementation_guide.md) · [Degraded Dataset](docs/degraded_dataset.md) · [AST](docs/methods/ast_approach.md) · [CRNN](docs/methods/rnn_approach.md) · [CNN](docs/methods/cnn_approach.md) · [Packaging](docs/package.md)
 
 Focus films
 - Come drink with me
@@ -79,7 +79,7 @@ gdown --folder "<GOOGLE_DRIVE_FOLDER_URL>" -O data/
 
 Verify the downloaded structure against [docs/data.md](docs/data.md), then audit or index the data:
 ```bash
-make summarize-data    # Inspect class counts, durations, and silent clips in data/train/
+make summarize-data    # Summarize full dataset (data/train, OpenMIC, manifest, mixtures, models)
 make build-manifest    # Build unified leakage-free manifest under data/manifests/
 ```
 

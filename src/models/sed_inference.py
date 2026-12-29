@@ -21,7 +21,7 @@ import yaml
 
 from data.build_manifest import SED_CLASSES
 from data.mixer import resample_audio
-from eval.postprocess import SEDPostProcessor
+from eval.postprocess import SEDPostProcessor, detect_nonmusic_and_dialogue_events
 from features.extract_embeddings import (
     BEATsExtractor,
     MERTMultiLayerExtractor,
@@ -59,29 +59,39 @@ def run_sed_inference(
     median_window_sec: float = 0.35,
     min_duration_sec: float = 0.25,
     merge_gap_sec: float = 0.15,
+    include_nonmusic: bool = True,
+    use_tuned_thresholds: Optional[bool] = None,
     device: Optional[str] = None,
     progress_callback: Optional[Callable[[float, str], None]] = None,
     config: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Runs end-to-end 4-stage SED inference on an audio or video file:
-    Stage 0 (optional): BandIt CASS separation with configurable stem_mix_ratio
+    Stage 0 (optional): BandIt CASS separation with configurable stem_mix_ratio (HTDemucs fallback)
     Stage 1: 75 Hz multi-layer MERT/CultureMERT (+ optional BEATs / HPSS CQT)
     Stage 3: DualResolutionFusionSED overlap-averaged frame probabilities
-    Stage 4: Median smoothing + dual-threshold hysteresis event decoding
+    Stage 4: Median smoothing + dual-threshold hysteresis + optional dialogue/nonmusic annotation
     """
     cfg = config if config is not None else _load_config()
     sed_cfg = cfg.get("sed", {})
     emb_cfg = sed_cfg.get("embeddings", {})
     model_cfg = dict(sed_cfg.get("model", {}))
     sep_cfg = sed_cfg.get("separation", {})
+    post_cfg = sed_cfg.get("postprocess", {})
 
     dev = resolve_device(device or emb_cfg.get("device", "mps"))
     labels = list(class_labels or sed_cfg.get("classes", SED_CLASSES))
+    eff_use_tuned = (
+        bool(post_cfg.get("use_tuned_thresholds", False))
+        if use_tuned_thresholds is None
+        else bool(use_tuned_thresholds)
+    )
 
     if progress_callback:
         progress_callback(0.05, "Preparing audio stream (24 kHz mono)...")
-    wav_path = prepare_audio_file(audio_path)
+    raw_wav_path = prepare_audio_file(audio_path)
+    wav_path = raw_wav_path
+    dialogue_stem_path: Optional[str] = None
 
     # Stage 0: optional BandIt / HTDemucs stem isolation with MX blend
     if isolate_stems and stem_mix_ratio > 0.0:
@@ -95,22 +105,34 @@ def run_sed_inference(
                 device=str(dev),
                 allow_fallback=True,
             )
-            sep_res = separator.separate(wav_path, stem_mix_ratio=stem_mix_ratio)
+            sep_res = separator.separate(raw_wav_path, stem_mix_ratio=stem_mix_ratio)
             wav_path = sep_res["selected_audio"]
+            dx_cand = sep_res.get("dialogue_stem")
+            if dx_cand and os.path.exists(str(dx_cand)):
+                dialogue_stem_path = str(dx_cand)
         except Exception as exc:
             print(f"[sed_inference] Warning: Stem separation failed ({exc}). Using raw mono audio.")
 
     # Load model checkpoint (or initialize architecture if checkpoint missing)
+    ckpt_mert_id: Optional[str] = None
     ckpt_path = model_path or sed_cfg.get("training", {}).get("checkpoint_path", "models/fusion_sed_best.pt")
     if os.path.exists(ckpt_path):
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         if "model_config" in ckpt:
             model_cfg = dict(ckpt["model_config"])
+        ckpt_mert_id = ckpt.get("mert_model_id")
         labels = list(ckpt.get("classes", labels))
         sed_head = DualResolutionFusionSED(**model_cfg)
         state = ckpt.get("state_dict", ckpt.get("head_state_dict"))
         if state is not None:
             sed_head.load_state_dict(state, strict=False)
+        if eff_use_tuned:
+            tuned = ckpt.get("tuned_thresholds")
+            if isinstance(tuned, dict):
+                if "onset_thr" in tuned:
+                    onset_thr = tuned["onset_thr"]
+                if "offset_thr" in tuned:
+                    offset_thr = tuned["offset_thr"]
     else:
         print(f"[sed_inference] Notice: Checkpoint {ckpt_path} not found. Using initialized DualResolutionFusionSED.")
         model_cfg["num_classes"] = len(labels)
@@ -142,7 +164,7 @@ def run_sed_inference(
         progress_callback(0.25, "Stage 1: Loading MERT/CultureMERT backbone (MPS FP32)...")
 
     mert_ext = MERTMultiLayerExtractor(
-        model_id=mert_model_id or emb_cfg.get("mert_model_id", "m-a-p/MERT-v1-95M"),
+        model_id=mert_model_id or ckpt_mert_id or emb_cfg.get("mert_model_id", "m-a-p/MERT-v1-95M"),
         include_input_layer=(sed_head.mert_num_layers >= 13),
         device=str(dev),
         fp16=False,
@@ -205,6 +227,44 @@ def run_sed_inference(
         merge_gap_sec=merge_gap_sec,
     )
     events = post.process(probs)
+
+    if include_nonmusic:
+        if progress_callback:
+            progress_callback(0.95, "Stage 4: Annotating dialogue & non-music segments...")
+        raw_audio = audio
+        if raw_wav_path != wav_path and os.path.exists(raw_wav_path):
+            raw_audio, raw_sr = sf.read(raw_wav_path, dtype="float32")
+            if raw_audio.ndim > 1:
+                raw_audio = np.mean(raw_audio, axis=-1)
+            if int(raw_sr) != 24000:
+                raw_audio = resample_audio(raw_audio, int(raw_sr), 24000)
+
+        dx_audio: Optional[np.ndarray] = None
+        if dialogue_stem_path is not None and os.path.exists(dialogue_stem_path):
+            dx_audio, dx_sr = sf.read(dialogue_stem_path, dtype="float32")
+            if dx_audio.ndim > 1:
+                dx_audio = np.mean(dx_audio, axis=-1)
+            if int(dx_sr) != 24000:
+                dx_audio = resample_audio(dx_audio, int(dx_sr), 24000)
+
+        extra_events = detect_nonmusic_and_dialogue_events(
+            raw_audio=raw_audio,
+            probs=probs,
+            instrument_events=events,
+            dialogue_audio=dx_audio,
+            fps=fps,
+            sr=24000,
+            rms_silence_threshold=float(post_cfg.get("rms_silence_threshold", 0.008)),
+            dialogue_rms_threshold=float(post_cfg.get("dialogue_rms_threshold", 0.015)),
+            dialogue_ratio_threshold=float(post_cfg.get("dialogue_ratio_threshold", 0.35)),
+            median_window_sec=median_window_sec,
+            min_duration_sec=float(post_cfg.get("nonmusic_min_duration_sec", 0.50)),
+            merge_gap_sec=float(post_cfg.get("nonmusic_merge_gap_sec", 0.35)),
+        )
+        events = sorted(
+            list(events) + extra_events,
+            key=lambda e: (e["start_time"], e["end_time"], e["instrument"]),
+        )
 
     if progress_callback:
         progress_callback(1.0, "Fusion SED inference complete!")

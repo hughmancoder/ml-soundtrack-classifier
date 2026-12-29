@@ -22,13 +22,13 @@ flowchart LR
 
 | Pipeline Stage | Current Repo Setup | Upgraded Architecture | Rationale |
 | :--- | :--- | :--- | :--- |
-| **Stage 0: Stem Isolation** | Raw film audio / HTDemucs | **BandIt** (DnR common-encoder multi-decoder) with `stem_mix_ratio` (default `0.85` MX + `0.15` raw) | Reduces DX/FX false positives; blending cushions separation dropouts/artifacts. |
+| **Stage 0: Stem Isolation** | Raw film audio / HTDemucs | **BandIt** (DnR common-encoder multi-decoder, automatic `HTDemucs` fallback if no BandIt checkpoint is installed) with `stem_mix_ratio` (default `0.85` MX + `0.15` raw) | Reduces DX/FX false positives; blending cushions separation dropouts/artifacts and exposes the DX stem for `dialogue` annotation. |
 | **Stage 1a: Primary Backbone** | AST + MERT-v1-95M + CLAP | **MERT-v1-95M** or **CultureMERT-95M** (24 kHz, 75 Hz / 13.3 ms) | Learnable softmax weighted sum across all layers improves instrument probing vs. final-layer only. |
 | **Stage 1b: Complementary** | AST (supervised AudioSet) | **BEATs** (~90M SSL acoustic tokenizer, 16 kHz -> 75 Hz) | Higher transfer accuracy on Western orchestral/percussion classes in OpenMIC-2018; 16 kHz cap aligns with optical bandwidth. |
 | **Stage 1c: Acoustic Baseline** | Archival CRNN & ResNet-50 | Keep **2-ch HPSS CQT** branch optional; demote ResNet-50 & CLAP | HPSS separates harmonic lines (*erhu/dizi*) from sharp Peking opera transients; CLAP remains clip-level only. |
 | **Stage 2: Data & Degradation** | Static signal processing | **Dynamic Polyphonic Mixer** + **ArchivalFXChain** (Academy Curve `p=0.7`, wow/flutter, saturation, hiss/crackle/hum, FilterAugment, Mixup `p=0.5`) | Exact 75 Hz (750 × 11) strong labels on synthetic mixtures + robustness to vintage optical and remastered editions. |
 | **Stage 3: Training** | Full probing / fine-tuning | Frozen **BiGRU SED head** first (`train_sed.py`), then optional **LoRA** (`train_lora.py`) | Prevents overfitting ~90M-param Transformers on small instrument datasets. Uses Masked ASL + strong-frame Masked BCE. |
-| **Stage 4: Post-Processing** | Export event list in GUI | **Median smoothing (0.2–0.5 s)** + **per-class dual-threshold hysteresis** + **PSDS-1/2** eval | Produces clean start/end cue intervals in the exact desktop GUI JSON/CSV schema. |
+| **Stage 4: Post-Processing** | Export event list in GUI | **Median smoothing (0.2–0.5 s)** + **per-class dual-threshold hysteresis** + optional **`dialogue`/`nonmusic` annotation** + **PSDS-1/2** eval | Produces clean start/end cue intervals in the exact desktop GUI JSON/CSV schema. See [Inference Guide](../inference.md). |
 
 ---
 
@@ -80,7 +80,8 @@ Implemented in `src/eval/metrics.py` and `src/eval/postprocess.py`:
 
 ## 5. Apple Silicon (M4) Engineering Playbook
 
-- **Unified Memory Decoupling**: Extract and cache multi-layer backbone embeddings once per dataset version hash (`data/cache/embeddings/<cache_key>/`). Store shards as `float16` on disk and upcast to `float32` for training.
+- **Unified Memory Decoupling**: Extract and cache multi-layer backbone embeddings once per dataset version hash (`data/cache/embeddings/<cache_key>/`). Store shards as `float16` on disk and stream one shard at a time (`iter_shard_batches`) during training, upcasting to `float32` per mini-batch to avoid swapping on 16 GB unified memory.
+- **Measured M4 Split (PyTorch 2.5.1)**: Transformer feature extraction (`extract_embeddings.py`) excels on `--device mps` FP32 (504 × 10s clips cached in ~2.5 min), whereas the 750-step bidirectional `nn.GRU` head trains ~8× faster on `--device cpu` (Apple M4 CPU/AMX: `0.37 s` vs. `2.98 s` on MPS for the BiGRU alone; `0.55 s/step` end-to-end at `B=16`).
 - **MPS FP32 Default**: Never use `bfloat16` on MPS (`assert_valid_mps_dtype` explicitly guards against it). Benchmark `fp16` explicitly via:
   ```bash
   USE_TF=0 USE_TORCH=1 PYTHONPATH=src python3 src/features/extract_embeddings.py --benchmark-precision

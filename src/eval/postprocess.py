@@ -277,3 +277,160 @@ def tune_hysteresis_thresholds(
         offset_best[cls_name] = best_pair[1]
 
     return {"onset_thr": onset_best, "offset_thr": offset_best}
+
+
+def _compute_frame_rms(audio: np.ndarray, sr: int, fps: float, num_frames: int) -> np.ndarray:
+    """Computes frame-aligned RMS energy at `fps` Hz for a 1D waveform."""
+    y = np.asarray(audio, dtype=np.float32)
+    if y.ndim > 1:
+        y = np.mean(y, axis=-1)
+    hop = max(1, int(round(sr / fps)))
+    rms = np.zeros(num_frames, dtype=np.float32)
+    n = len(y)
+    if n == 0:
+        return rms
+    for t in range(num_frames):
+        s = t * hop
+        if s >= n:
+            break
+        e = min(n, s + hop)
+        seg = y[s:e]
+        rms[t] = float(np.sqrt(np.mean(seg * seg)))
+    return rms
+
+
+def _mask_to_events(
+    mask: np.ndarray,
+    scores: np.ndarray,
+    label: str,
+    fps: float,
+    median_window_sec: float,
+    min_duration_sec: float,
+    merge_gap_sec: float,
+) -> List[Dict[str, Any]]:
+    """Smooths, merges, prunes, and converts a 1D boolean mask into GUI event dicts."""
+    num_frames = len(mask)
+    if num_frames == 0:
+        return []
+
+    arr = mask.astype(np.float32)
+    if median_window_sec > 0.0 and num_frames >= 3:
+        raw_k = int(round(median_window_sec * fps))
+        k = raw_k if raw_k % 2 == 1 else raw_k + 1
+        eff_k = min(max(3, k), num_frames if num_frames % 2 == 1 else num_frames - 1)
+        if eff_k >= 3:
+            arr = signal.medfilt(arr, kernel_size=eff_k)
+    active = arr >= 0.5
+
+    dt = 1.0 / fps
+    raw_intervals: List[List[Any]] = []
+    in_ev = False
+    start_idx = 0
+    for t in range(num_frames):
+        if active[t] and not in_ev:
+            in_ev = True
+            start_idx = t
+        elif not active[t] and in_ev:
+            in_ev = False
+            raw_intervals.append([start_idx * dt, t * dt, start_idx, t])
+    if in_ev:
+        raw_intervals.append([start_idx * dt, num_frames * dt, start_idx, num_frames])
+
+    merged: List[List[Any]] = []
+    for s_t, e_t, s_i, e_i in raw_intervals:
+        if merged and (s_t - merged[-1][1]) <= merge_gap_sec:
+            merged[-1][1] = max(merged[-1][1], e_t)
+            merged[-1][3] = max(merged[-1][3], e_i)
+        else:
+            merged.append([s_t, e_t, s_i, e_i])
+
+    events: List[Dict[str, Any]] = []
+    for s_t, e_t, s_i, e_i in merged:
+        dur = e_t - s_t
+        if dur >= min_duration_sec:
+            seg_scores = scores[s_i:e_i]
+            conf = float(np.clip(np.mean(seg_scores) if len(seg_scores) > 0 else 0.0, 0.0, 1.0))
+            events.append({
+                "start_time": round(s_t, 3),
+                "end_time": round(e_t, 3),
+                "duration": round(dur, 3),
+                "instrument": label,
+                "confidence": round(conf, 4),
+            })
+    return events
+
+
+def detect_nonmusic_and_dialogue_events(
+    raw_audio: np.ndarray,
+    probs: np.ndarray,
+    instrument_events: Sequence[Mapping[str, Any]],
+    dialogue_audio: Optional[np.ndarray] = None,
+    fps: float = 75.0,
+    sr: int = 24000,
+    rms_silence_threshold: float = 0.008,
+    dialogue_rms_threshold: float = 0.015,
+    dialogue_ratio_threshold: float = 0.35,
+    median_window_sec: float = 0.35,
+    min_duration_sec: float = 0.50,
+    merge_gap_sec: float = 0.35,
+) -> List[Dict[str, Any]]:
+    """
+    Annotates `dialogue` (when a Stage 0 DX stem is provided) and audible `nonmusic`
+    (foley, sword clashes, ambient room tone) segments complementary to the 11-class
+    instrument events. Silent regions (RMS < rms_silence_threshold) are omitted.
+    """
+    P = np.asarray(probs, dtype=np.float32)
+    if P.ndim != 2 or P.shape[0] == 0:
+        return []
+    num_frames = P.shape[0]
+
+    rms_raw = _compute_frame_rms(raw_audio, sr=sr, fps=fps, num_frames=num_frames)
+    music_active = np.zeros(num_frames, dtype=bool)
+    for ev in instrument_events:
+        s_i = max(0, int(round(float(ev["start_time"]) * fps)))
+        e_i = min(num_frames, int(round(float(ev["end_time"]) * fps)))
+        if e_i > s_i:
+            music_active[s_i:e_i] = True
+
+    max_music_prob = np.max(P, axis=1) if P.shape[1] > 0 else np.zeros(num_frames, dtype=np.float32)
+    nonmusic_conf = np.clip(1.0 - max_music_prob, 0.0, 1.0)
+
+    out_events: List[Dict[str, Any]] = []
+    if dialogue_audio is not None and len(dialogue_audio) > 0:
+        rms_dx = _compute_frame_rms(dialogue_audio, sr=sr, fps=fps, num_frames=num_frames)
+        dx_ratio = np.clip(rms_dx / (rms_raw + 1e-6), 0.0, 1.0)
+        dialogue_mask = (rms_dx >= float(dialogue_rms_threshold)) & (dx_ratio >= float(dialogue_ratio_threshold))
+        dialogue_events = _mask_to_events(
+            dialogue_mask,
+            scores=dx_ratio,
+            label="dialogue",
+            fps=fps,
+            median_window_sec=median_window_sec,
+            min_duration_sec=min_duration_sec,
+            merge_gap_sec=merge_gap_sec,
+        )
+        out_events.extend(dialogue_events)
+
+        dialogue_active = np.zeros(num_frames, dtype=bool)
+        for ev in dialogue_events:
+            s_i = max(0, int(round(float(ev["start_time"]) * fps)))
+            e_i = min(num_frames, int(round(float(ev["end_time"]) * fps)))
+            if e_i > s_i:
+                dialogue_active[s_i:e_i] = True
+
+        nonmusic_mask = (rms_raw >= float(rms_silence_threshold)) & (~music_active) & (~dialogue_active)
+    else:
+        nonmusic_mask = (rms_raw >= float(rms_silence_threshold)) & (~music_active)
+
+    nonmusic_events = _mask_to_events(
+        nonmusic_mask,
+        scores=nonmusic_conf,
+        label="nonmusic",
+        fps=fps,
+        median_window_sec=median_window_sec,
+        min_duration_sec=min_duration_sec,
+        merge_gap_sec=merge_gap_sec,
+    )
+    out_events.extend(nonmusic_events)
+    out_events.sort(key=lambda e: (e["start_time"], e["end_time"], e["instrument"]))
+    return out_events

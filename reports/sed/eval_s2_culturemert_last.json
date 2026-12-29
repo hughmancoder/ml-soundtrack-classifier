@@ -1,0 +1,360 @@
+{
+  "checkpoint": "models/ablation_s2_culturemert_last.pt",
+  "split": "test",
+  "overall": {
+    "mAP": 0.72516,
+    "macro_f1": 0.64348,
+    "micro_f1": 0.65347,
+    "num_samples": 184,
+    "per_class": {
+      "sheng": {
+        "support_valid": 64,
+        "positives": 13,
+        "ap": 0.87227,
+        "f1": 0.61111,
+        "precision": 0.47826,
+        "recall": 0.84615
+      },
+      "dizi": {
+        "support_valid": 64,
+        "positives": 8,
+        "ap": 0.66669,
+        "f1": 0.6,
+        "precision": 0.5,
+        "recall": 0.75
+      },
+      "erhu": {
+        "support_valid": 64,
+        "positives": 10,
+        "ap": 0.74946,
+        "f1": 0.5,
+        "precision": 0.66667,
+        "recall": 0.4
+      },
+      "pipa": {
+        "support_valid": 64,
+        "positives": 6,
+        "ap": 1.0,
+        "f1": 1.0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "suona": {
+        "support_valid": 64,
+        "positives": 23,
+        "ap": 0.87876,
+        "f1": 0.79245,
+        "precision": 0.7,
+        "recall": 0.91304
+      },
+      "guzheng": {
+        "support_valid": 64,
+        "positives": 6,
+        "ap": 0.34947,
+        "f1": 0.33333,
+        "precision": 0.33333,
+        "recall": 0.33333
+      },
+      "yangqin": {
+        "support_valid": 64,
+        "positives": 9,
+        "ap": 0.74974,
+        "f1": 0.61538,
+        "precision": 0.47059,
+        "recall": 0.88889
+      },
+      "percussion": {
+        "support_valid": 106,
+        "positives": 58,
+        "ap": 0.79137,
+        "f1": 0.72414,
+        "precision": 0.72414,
+        "recall": 0.72414
+      },
+      "strings": {
+        "support_valid": 126,
+        "positives": 51,
+        "ap": 0.60085,
+        "f1": 0.61194,
+        "precision": 0.49398,
+        "recall": 0.80392
+      },
+      "woodwind": {
+        "support_valid": 105,
+        "positives": 52,
+        "ap": 0.57963,
+        "f1": 0.58407,
+        "precision": 0.54098,
+        "recall": 0.63462
+      },
+      "brass": {
+        "support_valid": 109,
+        "positives": 34,
+        "ap": 0.73847,
+        "f1": 0.70588,
+        "precision": 0.70588,
+        "recall": 0.70588
+      }
+    }
+  },
+  "high_risk_confusions": {
+    "erhu_vs_strings": {
+      "class_a": "erhu",
+      "class_b": "strings",
+      "valid_samples": 64,
+      "a_only_count": 6,
+      "a_pred_as_b_count": 1,
+      "a_pred_as_b_rate": 0.1667,
+      "a_outscored_by_b_rate": 0.3333,
+      "mean_prob_b_given_a_only": 0.3256,
+      "b_only_count": 15,
+      "b_pred_as_a_count": 2,
+      "b_pred_as_a_rate": 0.1333,
+      "b_outscored_by_a_rate": 0.1333,
+      "mean_prob_a_given_b_only": 0.2051
+    },
+    "dizi_vs_woodwind": {
+      "class_a": "dizi",
+      "class_b": "woodwind",
+      "valid_samples": 64,
+      "a_only_count": 6,
+      "a_pred_as_b_count": 5,
+      "a_pred_as_b_rate": 0.8333,
+      "a_outscored_by_b_rate": 0.1667,
+      "mean_prob_b_given_a_only": 0.5932,
+      "b_only_count": 22,
+      "b_pred_as_a_count": 4,
+      "b_pred_as_a_rate": 0.1818,
+      "b_outscored_by_a_rate": 0.2727,
+      "mean_prob_a_given_b_only": 0.2514
+    },
+    "suona_vs_brass": {
+      "class_a": "suona",
+      "class_b": "brass",
+      "valid_samples": 64,
+      "a_only_count": 22,
+      "a_pred_as_b_count": 0,
+      "a_pred_as_b_rate": 0.0,
+      "a_outscored_by_b_rate": 0.0455,
+      "mean_prob_b_given_a_only": 0.0998,
+      "b_only_count": 5,
+      "b_pred_as_a_count": 3,
+      "b_pred_as_a_rate": 0.6,
+      "b_outscored_by_a_rate": 0.8,
+      "mean_prob_a_given_b_only": 0.6436
+    },
+    "yangqin_vs_guzheng": {
+      "class_a": "yangqin",
+      "class_b": "guzheng",
+      "valid_samples": 64,
+      "a_only_count": 9,
+      "a_pred_as_b_count": 2,
+      "a_pred_as_b_rate": 0.2222,
+      "a_outscored_by_b_rate": 0.2222,
+      "mean_prob_b_given_a_only": 0.2518,
+      "b_only_count": 6,
+      "b_pred_as_a_count": 1,
+      "b_pred_as_a_rate": 0.1667,
+      "b_outscored_by_a_rate": 0.1667,
+      "mean_prob_a_given_b_only": 0.1869
+    }
+  },
+  "by_source": {
+    "openmic2018": {
+      "mAP": 0.71957,
+      "macro_f1": 0.75565,
+      "micro_f1": 0.74809,
+      "num_samples": 120,
+      "per_class": {
+        "sheng": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "dizi": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "erhu": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "pipa": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "suona": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "guzheng": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "yangqin": {
+          "support_valid": 0,
+          "positives": 0,
+          "ap": null,
+          "f1": null,
+          "precision": null,
+          "recall": null
+        },
+        "percussion": {
+          "support_valid": 42,
+          "positives": 28,
+          "ap": 0.85279,
+          "f1": 0.8254,
+          "precision": 0.74286,
+          "recall": 0.92857
+        },
+        "strings": {
+          "support_valid": 62,
+          "positives": 32,
+          "ap": 0.54659,
+          "f1": 0.65,
+          "precision": 0.54167,
+          "recall": 0.8125
+        },
+        "woodwind": {
+          "support_valid": 41,
+          "positives": 28,
+          "ap": 0.68109,
+          "f1": 0.7541,
+          "precision": 0.69697,
+          "recall": 0.82143
+        },
+        "brass": {
+          "support_valid": 45,
+          "positives": 28,
+          "ap": 0.79781,
+          "f1": 0.7931,
+          "precision": 0.76667,
+          "recall": 0.82143
+        }
+      }
+    },
+    "synthetic_mix": {
+      "mAP": 0.67845,
+      "macro_f1": 0.56329,
+      "micro_f1": 0.5814,
+      "num_samples": 64,
+      "per_class": {
+        "sheng": {
+          "support_valid": 64,
+          "positives": 13,
+          "ap": 0.87227,
+          "f1": 0.61111,
+          "precision": 0.47826,
+          "recall": 0.84615
+        },
+        "dizi": {
+          "support_valid": 64,
+          "positives": 8,
+          "ap": 0.66669,
+          "f1": 0.6,
+          "precision": 0.5,
+          "recall": 0.75
+        },
+        "erhu": {
+          "support_valid": 64,
+          "positives": 10,
+          "ap": 0.74946,
+          "f1": 0.5,
+          "precision": 0.66667,
+          "recall": 0.4
+        },
+        "pipa": {
+          "support_valid": 64,
+          "positives": 6,
+          "ap": 1.0,
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "suona": {
+          "support_valid": 64,
+          "positives": 23,
+          "ap": 0.87876,
+          "f1": 0.79245,
+          "precision": 0.7,
+          "recall": 0.91304
+        },
+        "guzheng": {
+          "support_valid": 64,
+          "positives": 6,
+          "ap": 0.34947,
+          "f1": 0.33333,
+          "precision": 0.33333,
+          "recall": 0.33333
+        },
+        "yangqin": {
+          "support_valid": 64,
+          "positives": 9,
+          "ap": 0.74974,
+          "f1": 0.61538,
+          "precision": 0.47059,
+          "recall": 0.88889
+        },
+        "percussion": {
+          "support_valid": 64,
+          "positives": 30,
+          "ap": 0.73172,
+          "f1": 0.60377,
+          "precision": 0.69565,
+          "recall": 0.53333
+        },
+        "strings": {
+          "support_valid": 64,
+          "positives": 19,
+          "ap": 0.71676,
+          "f1": 0.55556,
+          "precision": 0.42857,
+          "recall": 0.78947
+        },
+        "woodwind": {
+          "support_valid": 64,
+          "positives": 24,
+          "ap": 0.44692,
+          "f1": 0.38462,
+          "precision": 0.35714,
+          "recall": 0.41667
+        },
+        "brass": {
+          "support_valid": 64,
+          "positives": 6,
+          "ap": 0.30116,
+          "f1": 0.2,
+          "precision": 0.25,
+          "recall": 0.16667
+        }
+      }
+    }
+  },
+  "event_psds": {
+    "psds1": 0.0015,
+    "psds2": 0.07175
+  }
+}

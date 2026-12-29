@@ -286,48 +286,51 @@ class PolyphonicCueMixer:
         clip_id: Optional[str] = None,
         split: str = "train",
         apply_fx: bool = True,
+        empty_mix_prob: float = 0.0,
     ) -> Dict[str, Any]:
         """Synthesizes one 10s polyphonic mixture with exact 75 Hz strong labels."""
         rng = np.random.default_rng(seed)
-        chosen = self._sample_sources(source_records, rng)
+        is_empty_mix = bool(empty_mix_prob > 0.0 and rng.random() < empty_mix_prob)
 
         mix = np.zeros(self.num_samples, dtype=np.float32)
         frame_labels = np.zeros((self.num_frames, self.num_classes), dtype=np.float32)
         source_clip_ids: List[str] = []
         source_piece_ids: List[str] = []
 
-        for rec in chosen:
-            audio_path = str(rec["audio_path"])
-            if not os.path.exists(audio_path):
-                continue
-            raw = _load_mono_24k(audio_path, target_sr=self.sr)
-            if len(raw) < 16:
-                continue
+        if not is_empty_mix:
+            chosen = self._sample_sources(source_records, rng)
+            for rec in chosen:
+                audio_path = str(rec["audio_path"])
+                if not os.path.exists(audio_path):
+                    continue
+                raw = _load_mono_24k(audio_path, target_sr=self.sr)
+                if len(raw) < 16:
+                    continue
 
-            seg = self._select_segment(raw, rng)
-            seg = _apply_cosine_fade(seg, self.sr, fade_ms=self.fade_ms)
+                seg = self._select_segment(raw, rng)
+                seg = _apply_cosine_fade(seg, self.sr, fade_ms=self.fade_ms)
 
-            # Normalize stem RMS mildly then apply randomized loudness jitter (dB)
-            seg_rms = float(np.sqrt(np.mean(seg ** 2)))
-            if seg_rms > 1e-6:
-                target_rms = 0.12 * (10.0 ** (float(rng.uniform(*self.loudness_jitter_db)) / 20.0))
-                seg = seg * (target_rms / seg_rms)
+                # Normalize stem RMS mildly then apply randomized loudness jitter (dB)
+                seg_rms = float(np.sqrt(np.mean(seg ** 2)))
+                if seg_rms > 1e-6:
+                    target_rms = 0.12 * (10.0 ** (float(rng.uniform(*self.loudness_jitter_db)) / 20.0))
+                    seg = seg * (target_rms / seg_rms)
 
-            max_offset = max(0, self.num_samples - len(seg))
-            start_sample = int(rng.integers(0, max_offset + 1)) if max_offset > 0 else 0
-            end_sample = min(self.num_samples, start_sample + len(seg))
-            seg = seg[:end_sample - start_sample]
+                max_offset = max(0, self.num_samples - len(seg))
+                start_sample = int(rng.integers(0, max_offset + 1)) if max_offset > 0 else 0
+                end_sample = min(self.num_samples, start_sample + len(seg))
+                seg = seg[:end_sample - start_sample]
 
-            mix[start_sample:end_sample] += seg
+                mix[start_sample:end_sample] += seg
 
-            active_classes = _record_active_class_indices(rec)
-            self._mark_active_frames(seg, start_sample, active_classes, frame_labels)
-            source_clip_ids.append(str(rec.get("clip_id", "")))
-            source_piece_ids.append(str(rec.get("piece_id", "")))
+                active_classes = _record_active_class_indices(rec)
+                self._mark_active_frames(seg, start_sample, active_classes, frame_labels)
+                source_clip_ids.append(str(rec.get("clip_id", "")))
+                source_piece_ids.append(str(rec.get("piece_id", "")))
 
-        # Optional background DX/FX noise (zero instrument labels)
+        # Optional background DX/FX noise (zero instrument labels), always added for pure nonmusic mixes
         used_bg = False
-        if rng.random() < self.bg_noise_prob:
+        if is_empty_mix or (rng.random() < self.bg_noise_prob):
             used_bg = True
             bg_audio: Optional[np.ndarray] = None
             if bg_records:
@@ -342,11 +345,21 @@ class PolyphonicCueMixer:
                         bg_audio = np.zeros(self.num_samples, dtype=np.float32)
                         off = int(rng.integers(0, self.num_samples - len(raw_bg) + 1))
                         bg_audio[off:off + len(raw_bg)] = raw_bg
+                    if is_empty_mix:
+                        source_clip_ids.append(str(bg_rec.get("clip_id", "")))
+                        source_piece_ids.append(str(bg_rec.get("piece_id", "")))
             if bg_audio is None:
                 bg_audio = _synthetic_bg_bed(self.num_samples, self.sr, rng)
 
-            bg_snr = float(rng.uniform(10.0, 26.0))
-            mix = mix_noise_at_snr(mix, bg_audio, bg_snr)
+            if is_empty_mix:
+                bg_rms = float(np.sqrt(np.mean(bg_audio ** 2)))
+                if bg_rms > 1e-6:
+                    target_rms = 0.10 * (10.0 ** (float(rng.uniform(-8.0, 3.0)) / 20.0))
+                    bg_audio = bg_audio * (target_rms / bg_rms)
+                mix = bg_audio.astype(np.float32)
+            else:
+                bg_snr = float(rng.uniform(10.0, 26.0))
+                mix = mix_noise_at_snr(mix, bg_audio, bg_snr)
 
         # Peak-normalize composite mix cleanly before optical FX chain
         peak = float(np.max(np.abs(mix)))
@@ -401,14 +414,18 @@ class PolyphonicCueMixer:
             and os.path.exists(str(r.get("audio_path", "")))
         ]
 
-        # Prefer fully-labeled sources for exact strong masks (if present)
+        # Partition fully-labeled instruments vs label-free nonmusic DX/FX background clips per split
         split_pools: Dict[str, List[Mapping[str, Any]]] = {"train": [], "val": [], "test": []}
+        bg_pools: Dict[str, List[Mapping[str, Any]]] = {"train": [], "val": [], "test": []}
         for r in mixable:
             s = str(r.get("split", "train"))
-            if s in split_pools:
-                # Require all 11 classes observed so synthetic strong frame_labels have no missing labels
-                if sum(int(x) for x in r.get("label_mask", [])) == self.num_classes:
+            if s not in split_pools:
+                continue
+            if sum(int(x) for x in r.get("label_mask", [])) == self.num_classes:
+                if sum(int(x) for x in r.get("labels", [])) > 0:
                     split_pools[s].append(r)
+                else:
+                    bg_pools[s].append(r)
 
         split_counts = {"train": int(num_train), "val": int(num_val), "test": int(num_test)}
         shards_by_split: Dict[str, List[str]] = {"train": [], "val": [], "test": []}
@@ -450,14 +467,15 @@ class PolyphonicCueMixer:
             for i in tqdm(range(target_n), desc=f"Mixing {split_name} shards"):
                 item_seed = base_seed + i
                 clip_id = f"mix_{split_name}_{i:06d}"
-                # Keep test/val mixtures deterministic and un-augmented only? No: apply archival FX so val/test match film domain
+                split_bg = list(bg_records or []) + bg_pools[split_name]
                 sample = self.mix_single(
                     source_records=pool,
-                    bg_records=bg_records,
+                    bg_records=split_bg if split_bg else None,
                     seed=item_seed,
                     clip_id=clip_id,
                     split=split_name,
                     apply_fx=True,
+                    empty_mix_prob=0.12,
                 )
                 buffer.append(sample)
                 generated_counts[split_name] += 1

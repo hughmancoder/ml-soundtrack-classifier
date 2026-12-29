@@ -145,9 +145,12 @@ def _strip_excerpt_suffix(name: str) -> str:
 
 
 def _strip_slice_suffix(stem: str) -> str:
-    """Strips segment/slice/chunk suffixes so slices from the same recording share piece_id."""
-    cleaned = re.sub(r"([_-](seg|segment|slice|chunk|clip|part|win)\d+)+$", "", stem, flags=re.IGNORECASE)
-    return cleaned.strip("_-").lower() or stem.lower()
+    """Strips segment/slice/chunk/copy duplicate suffixes so related files share piece_id."""
+    cleaned = stem.strip()
+    cleaned = re.sub(r"\s+copy(\s+\d+)?$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*\(\d+\)\s*$", "", cleaned)
+    cleaned = re.sub(r"([_-](seg|segment|slice|chunk|clip|part|win)\d+)+$", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip("_- ").lower() or stem.lower()
 
 
 def _parse_simple_hjson(text: str) -> Dict[str, Any]:
@@ -595,16 +598,33 @@ def ingest_folder_dataset(
     val_ratio: float = 0.15,
     test_ratio: float = 0.15,
     seed: int = 42,
+    chmusic_map_path: str = "chmusic_class_map.hjson",
+    chmusic_val_tracks: Sequence[int] = (4,),
+    chmusic_test_tracks: Sequence[int] = (5,),
 ) -> List[Dict[str, Any]]:
     """
-    Ingests a directory structured as <train_dir>/<class_name>/*.wav with grouped splits.
-    Maps legacy 'strings_western' -> 'strings' and 'nonmusic' -> all-zero vector.
+    Ingests a directory structured as <train_dir>/<class_name>/*.wav with
+    per-class stratified, piece-grouped splits.
+
+    - Maps legacy 'strings_western' -> 'strings' and 'nonmusic' -> all-zero vector.
+    - Detects ChMusic filenames (e.g. '9.1.wav', '9.4.wav') via chmusic_class_map.hjson
+      so multi-excerpt pieces share a single piece_id and respect val/test tracks.
+    - Normalizes duplicate copy suffixes (' copy', ' (1)') under one piece_id.
     """
     root = Path(train_dir)
     if not root.exists():
         return []
 
-    items: List[Tuple[Path, str, str, List[int]]] = []
+    ch_files_map: Dict[str, Any] = {}
+    try:
+        ch_files_map = load_chmusic_class_map(chmusic_map_path).get("files", {})
+    except Exception:
+        ch_files_map = {}
+
+    val_set = {int(t) for t in chmusic_val_tracks}
+    test_set = {int(t) for t in chmusic_test_tracks}
+
+    items: List[Tuple[Path, str, str, List[int], Optional[int]]] = []
     for cls_dir in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         raw_cls = cls_dir.name.strip().lower()
         canonical = normalize_class_name(raw_cls)
@@ -618,18 +638,85 @@ def ingest_folder_dataset(
         for audio_file in sorted(
             p for p in cls_dir.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS and not p.name.startswith(".")
         ):
-            piece_id = f"{source_dataset}_{raw_cls}_{_strip_slice_suffix(audio_file.stem)}"
-            items.append((audio_file, raw_cls, piece_id, labels))
+            fname = audio_file.name
+            fixed_prio: Optional[int] = None
+            if fname in ch_files_map and re.fullmatch(r"\d+\.\d+", audio_file.stem):
+                meta = ch_files_map[fname]
+                piece_id = normalize_chmusic_piece_id(
+                    meta.get("instrument_id", audio_file.stem.split(".")[0]),
+                    meta.get("music_name"),
+                    meta.get("music_number"),
+                )
+                track_num = meta.get("music_number")
+                if track_num is not None:
+                    tn = int(track_num)
+                    fixed_prio = 2 if tn in test_set else (1 if tn in val_set else 0)
+            else:
+                piece_id = f"{source_dataset}_{raw_cls}_{_strip_slice_suffix(audio_file.stem)}"
+            items.append((audio_file, raw_cls, piece_id, labels, fixed_prio))
 
-    split_map = _assign_grouped_splits(
-        [x[2] for x in items],
-        val_ratio=val_ratio,
-        test_ratio=test_ratio,
-        seed=seed,
-    )
+    # Stratify grouped splits per class so every class with >=3 pieces hits train/val/test
+    prio_to_split = {0: "train", 1: "val", 2: "test"}
+    by_class: Dict[str, List[Tuple[str, Optional[int]]]] = {}
+    for _, raw_cls, piece_id, _, fixed_prio in items:
+        by_class.setdefault(raw_cls, []).append((piece_id, fixed_prio))
+
+    split_map: Dict[str, str] = {}
+    for cls_idx, (raw_cls, entries) in enumerate(sorted(by_class.items())):
+        # Highest-priority fixed split per piece_id (test > val > train)
+        piece_prios: Dict[str, int] = {}
+        fixed_pieces: set[str] = set()
+        all_cls_pieces: set[str] = set()
+        for pid, fp in entries:
+            all_cls_pieces.add(pid)
+            if fp is not None:
+                fixed_pieces.add(pid)
+                piece_prios[pid] = max(piece_prios.get(pid, 0), fp)
+
+        for pid in fixed_pieces:
+            split_map[pid] = prio_to_split[piece_prios[pid]]
+
+        free_pieces = sorted(all_cls_pieces - fixed_pieces)
+        if not free_pieces:
+            continue
+
+        # Guarantee at least 1 val and 1 test piece per class when >=3 unique pieces exist
+        has_val = any(split_map.get(p) == "val" for p in fixed_pieces)
+        has_test = any(split_map.get(p) == "test" for p in fixed_pieces)
+        has_train = any(split_map.get(p) == "train" for p in fixed_pieces)
+
+        if len(all_cls_pieces) >= 3 and (not has_val or not has_test):
+            rng = random.Random(seed + cls_idx * 97)
+            shuffled = list(free_pieces)
+            rng.shuffle(shuffled)
+            if not has_test and shuffled:
+                split_map[shuffled.pop(0)] = "test"
+                has_test = True
+            if not has_val and shuffled:
+                split_map[shuffled.pop(0)] = "val"
+                has_val = True
+            if not has_train and shuffled:
+                split_map[shuffled.pop(0)] = "train"
+                has_train = True
+            if shuffled:
+                extra = _assign_grouped_splits(
+                    shuffled,
+                    val_ratio=val_ratio if val_ratio > 0 else 0.0,
+                    test_ratio=test_ratio if test_ratio > 0 else 0.0,
+                    seed=seed + cls_idx * 31,
+                )
+                split_map.update(extra)
+        else:
+            extra = _assign_grouped_splits(
+                free_pieces,
+                val_ratio=0.0 if (has_val and val_ratio == 0) else val_ratio,
+                test_ratio=0.0 if (has_test and test_ratio == 0) else test_ratio,
+                seed=seed + cls_idx * 31,
+            )
+            split_map.update(extra)
 
     records: List[Dict[str, Any]] = []
-    for audio_file, raw_cls, piece_id, labels in items:
+    for audio_file, raw_cls, piece_id, labels, _ in items:
         records.append(
             make_record(
                 clip_id=f"{source_dataset}_{raw_cls}_{audio_file.stem}",
@@ -948,7 +1035,7 @@ def build_unified_manifest(
         print(f"[build_manifest] Skipping missing ChMusic dir: {chmusic_dir}")
 
     if openmic_dir and os.path.exists(openmic_dir):
-        om_recs = ingest_openmic2018(openmic_dir=openmic_dir, seed=seed)
+        om_recs = ingest_openmic2018(openmic_dir=openmic_dir, seed=seed, require_audio=True)
         records.extend(om_recs)
         print(f"[build_manifest] OpenMIC-2018: {len(om_recs)} records from {openmic_dir}")
     elif openmic_dir:

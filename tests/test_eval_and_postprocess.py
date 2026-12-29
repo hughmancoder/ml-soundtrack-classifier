@@ -12,7 +12,11 @@ from eval.metrics import (
     compute_psds1,
     compute_psds2,
 )
-from eval.postprocess import SEDPostProcessor, tune_hysteresis_thresholds
+from eval.postprocess import (
+    SEDPostProcessor,
+    detect_nonmusic_and_dialogue_events,
+    tune_hysteresis_thresholds,
+)
 
 
 def test_masked_clip_metrics_ignores_unobserved_classes():
@@ -119,13 +123,66 @@ def test_hysteresis_postprocess_tuner_and_gui_export(tmp_path):
     assert 0.35 <= tuned["onset_thr"]["erhu"] <= 0.75
 
 
-def test_gui_app_builds_and_ablation_dry_run():
-    from soundtrack_classifier.gui import GUISettings, create_app
+def test_detect_nonmusic_and_dialogue_events():
+    sr = 24000
+    fps = 75.0
+    duration_sec = 6.0
+    n_samples = int(sr * duration_sec)
+    n_frames = int(duration_sec * fps)
 
-    assert "AST (Foundation Transformer)" in GUISettings.MODEL_TYPES
+    t = np.arange(n_samples, dtype=np.float32) / sr
+    raw = np.zeros(n_samples, dtype=np.float32)
+    dx = np.zeros(n_samples, dtype=np.float32)
+    probs = np.zeros((n_frames, len(SED_CLASSES)), dtype=np.float32)
+
+    # 0.0 - 1.5s: instrument cue (erhu)
+    raw[0:int(1.5 * sr)] = 0.05 * np.sin(2 * np.pi * 440.0 * t[0:int(1.5 * sr)])
+    probs[0:int(1.5 * fps), CLASS_TO_IDX["erhu"]] = 0.90
+    inst_events = [{"start_time": 0.0, "end_time": 1.5, "duration": 1.5, "instrument": "erhu", "confidence": 0.9}]
+
+    # 1.5 - 3.0s: dialogue
+    speech_sig = 0.06 * np.sin(2 * np.pi * 220.0 * t[int(1.5 * sr):int(3.0 * sr)])
+    raw[int(1.5 * sr):int(3.0 * sr)] = speech_sig
+    dx[int(1.5 * sr):int(3.0 * sr)] = speech_sig
+
+    # 3.0 - 4.5s: audible non-music / foley (no DX)
+    raw[int(3.0 * sr):int(4.5 * sr)] = 0.04 * np.sin(2 * np.pi * 1200.0 * t[int(3.0 * sr):int(4.5 * sr)])
+
+    # 4.5 - 6.0s: silence (should emit nothing)
+    with_dx = detect_nonmusic_and_dialogue_events(
+        raw_audio=raw, probs=probs, instrument_events=inst_events, dialogue_audio=dx, fps=fps, sr=sr
+    )
+    labels_dx = [e["instrument"] for e in with_dx]
+    assert "dialogue" in labels_dx and "nonmusic" in labels_dx
+    assert all(e["end_time"] <= 4.6 for e in with_dx)
+
+    without_dx = detect_nonmusic_and_dialogue_events(
+        raw_audio=raw, probs=probs, instrument_events=inst_events, dialogue_audio=None, fps=fps, sr=sr
+    )
+    assert all(e["instrument"] == "nonmusic" for e in without_dx)
+    assert len(without_dx) == 1
+    assert abs(without_dx[0]["start_time"] - 1.5) < 0.15
+    assert abs(without_dx[0]["end_time"] - 4.5) < 0.15
+
+
+def test_gui_app_builds_and_ablation_dry_run():
+    from types import SimpleNamespace
+
+    from soundtrack_classifier.gui import GUISettings, _resolve_file_path, create_app, reset_settings
+
     assert any("SED" in m for m in GUISettings.MODEL_TYPES)
+    assert all("AST" not in m for m in GUISettings.MODEL_TYPES)
+    defaults = reset_settings()
+    assert defaults == (True, 0.85, 0.55, 0.30, 0.25, 0.35, 10.0, 5.0, True)
     app = create_app()
     assert app is not None
+    if hasattr(app, "validate_queue_settings"):
+        app.validate_queue_settings()
+
+    assert _resolve_file_path(None) is None
+    assert _resolve_file_path("/tmp/plain.wav") == "/tmp/plain.wav"
+    assert _resolve_file_path({"name": "/tmp/a.wav"}) == "/tmp/a.wav"
+    assert _resolve_file_path(SimpleNamespace(name="/tmp/b.wav")) == "/tmp/b.wav"
 
     proc = subprocess.run(
         [sys.executable, "scripts/cli/run_ablations.py", "--dry-run"],

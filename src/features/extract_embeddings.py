@@ -537,18 +537,33 @@ class CachedEmbeddingExtractor:
         self,
         manifest_path: str,
         output_dir: str = "data/cache/embeddings",
-        shard_size: int = 128,
+        shard_size: int = 64,
         force: bool = False,
         source_filter: Optional[Sequence[str]] = None,
+        apply_archival_fx: bool = False,
+        fx_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Caches clip-level (weak/partial-label) datasets such as OpenMIC-2018 or gold_wuxia_eval."""
+        from data.archival_fx import ArchivalFXChain, ArchivalFXConfig
+
         records = load_manifest(manifest_path)
         if source_filter:
             allowed = set(source_filter)
             records = [r for r in records if r["source_dataset"] in allowed]
         records = [r for r in records if os.path.exists(r["audio_path"])]
 
-        h = hashlib.sha256(json.dumps([r["clip_id"] for r in records]).encode("utf-8")).hexdigest()[:16]
+        fx_chain = (
+            ArchivalFXChain(sr=24000, config=ArchivalFXConfig.from_dict(fx_config))
+            if apply_archival_fx
+            else None
+        )
+
+        h = hashlib.sha256(
+            json.dumps({
+                "clips": [r["clip_id"] for r in records],
+                "archival_fx": bool(apply_archival_fx),
+            }, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:16]
         cache_key = compute_cache_key(
             dataset_version_hash=h,
             mert_model_id=self.mert.model_id,
@@ -602,6 +617,9 @@ class CachedEmbeddingExtractor:
                         y = y[:target_samples]
                     elif len(y) < target_samples:
                         y = np.pad(y, (0, target_samples - len(y)))
+                    if fx_chain is not None and split_name == "train":
+                        clip_seed = int(hashlib.sha256(r["clip_id"].encode("utf-8")).hexdigest()[:8], 16)
+                        y = fx_chain.apply(y, seed=clip_seed)
                     wavs.append(y.astype(np.float32))
 
                 feats = self.extract_batch_items(wavs)
@@ -659,6 +677,8 @@ def main() -> None:
     parser.add_argument("--config", type=str, default="config/config.yaml", help="Path to config.yaml")
     parser.add_argument("--mixtures-manifest", type=str, default=None, help="Path to data/mixtures/mixtures_manifest.json")
     parser.add_argument("--manifest", type=str, default=None, help="Optional unified manifest (.jsonl/.parquet) for weak datasets")
+    parser.add_argument("--source-filter", type=str, nargs="*", default=None, help="Filter manifest records by source_dataset")
+    parser.add_argument("--apply-archival-fx", action="store_true", help="Apply deterministic ArchivalFXChain to train split")
     parser.add_argument("--output-dir", type=str, default=None, help="Embedding cache root directory")
     parser.add_argument("--mert-model", type=str, default=None, help="mert | culturemert | HF model ID")
     parser.add_argument("--no-input-layer", action="store_true", help="Exclude CNN input layer (keep only 12 Transformer layers)")
@@ -721,10 +741,20 @@ def main() -> None:
     out_dir = args.output_dir or emb_cfg.get("cache_dir", "data/cache/embeddings")
     mix_manifest = args.mixtures_manifest or os.path.join(mix_cfg.get("output_dir", "data/mixtures"), "mixtures_manifest.json")
 
-    if os.path.exists(mix_manifest):
+    if args.manifest:
+        if not os.path.exists(args.manifest):
+            print(f"[extract_embeddings] Unified manifest not found at {args.manifest}.")
+            return
+        cached_ext.extract_from_unified_manifest(
+            args.manifest,
+            output_dir=out_dir,
+            force=args.force,
+            source_filter=args.source_filter,
+            apply_archival_fx=args.apply_archival_fx,
+            fx_config=sed_cfg.get("archival_fx"),
+        )
+    elif os.path.exists(mix_manifest):
         cached_ext.extract_from_mixtures_manifest(mix_manifest, output_dir=out_dir, force=args.force)
-    elif args.manifest and os.path.exists(args.manifest):
-        cached_ext.extract_from_unified_manifest(args.manifest, output_dir=out_dir, force=args.force)
     else:
         print(
             f"[extract_embeddings] Neither mixtures manifest ({mix_manifest}) nor unified manifest found. "

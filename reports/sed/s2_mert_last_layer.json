@@ -1,0 +1,197 @@
+{
+  "best_macro_f1": 0.55409,
+  "best_mAP": 0.64133,
+  "best_val_loss": 0.37231,
+  "epochs_ran": 18,
+  "layer_weights": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "model_config": {
+    "num_classes": 11,
+    "mert_num_layers": 13,
+    "mert_dim": 768,
+    "use_layer_weights": false,
+    "use_beats": false,
+    "beats_dim": 768,
+    "beats_proj_dim": 256,
+    "use_cqt_hpss": false,
+    "cqt_proj_dim": 128,
+    "gru_hidden_size": 256,
+    "gru_layers": 2,
+    "dropout": 0.3,
+    "pooling": "linear_softmax"
+  },
+  "training_config": {
+    "epochs": 20,
+    "batch_size": 16,
+    "lr": 0.0005,
+    "weight_decay": 0.01,
+    "early_stopping_patience": 6,
+    "loss": "asl",
+    "asl_gamma_neg": 4.0,
+    "asl_gamma_pos": 0.0,
+    "asl_clip": 0.05,
+    "frame_loss_weight": 1.0,
+    "clip_loss_weight": 1.0,
+    "mixup_prob": 0.5,
+    "checkpoint_path": "models/fusion_sed_best.pt"
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.56554,
+      "val_loss": 0.47048,
+      "val_macro_f1": 0.21684,
+      "val_mAP": 0.34984,
+      "lr": 0.0004969
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.45849,
+      "val_loss": 0.44591,
+      "val_macro_f1": 0.37277,
+      "val_mAP": 0.38391,
+      "lr": 0.0004878
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.39731,
+      "val_loss": 0.45225,
+      "val_macro_f1": 0.40816,
+      "val_mAP": 0.44674,
+      "lr": 0.0004728
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.36464,
+      "val_loss": 0.39599,
+      "val_macro_f1": 0.40506,
+      "val_mAP": 0.4964,
+      "lr": 0.0004523
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.3516,
+      "val_loss": 0.37601,
+      "val_macro_f1": 0.48165,
+      "val_mAP": 0.54523,
+      "lr": 0.0004269
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.29946,
+      "val_loss": 0.42649,
+      "val_macro_f1": 0.48703,
+      "val_mAP": 0.55267,
+      "lr": 0.0003972
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.29111,
+      "val_loss": 0.37047,
+      "val_macro_f1": 0.51699,
+      "val_mAP": 0.61483,
+      "lr": 0.0003638
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.26389,
+      "val_loss": 0.36731,
+      "val_macro_f1": 0.5152,
+      "val_mAP": 0.58882,
+      "lr": 0.0003276
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.23815,
+      "val_loss": 0.37181,
+      "val_macro_f1": 0.53214,
+      "val_mAP": 0.62658,
+      "lr": 0.0002895
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.19713,
+      "val_loss": 0.36448,
+      "val_macro_f1": 0.53842,
+      "val_mAP": 0.62345,
+      "lr": 0.0002505
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.18913,
+      "val_loss": 0.40672,
+      "val_macro_f1": 0.54565,
+      "val_mAP": 0.64127,
+      "lr": 0.0002115
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.17323,
+      "val_loss": 0.37231,
+      "val_macro_f1": 0.55409,
+      "val_mAP": 0.64133,
+      "lr": 0.0001734
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.16701,
+      "val_loss": 0.37437,
+      "val_macro_f1": 0.51626,
+      "val_mAP": 0.66718,
+      "lr": 0.0001372
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.14938,
+      "val_loss": 0.41614,
+      "val_macro_f1": 0.54966,
+      "val_mAP": 0.65935,
+      "lr": 0.0001038
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.14264,
+      "val_loss": 0.40017,
+      "val_macro_f1": 0.55228,
+      "val_mAP": 0.66163,
+      "lr": 7.41e-05
+    },
+    {
+      "epoch": 16,
+      "train_loss": 0.13036,
+      "val_loss": 0.38827,
+      "val_macro_f1": 0.54679,
+      "val_mAP": 0.67657,
+      "lr": 4.87e-05
+    },
+    {
+      "epoch": 17,
+      "train_loss": 0.12959,
+      "val_loss": 0.39033,
+      "val_macro_f1": 0.55196,
+      "val_mAP": 0.67846,
+      "lr": 2.82e-05
+    },
+    {
+      "epoch": 18,
+      "train_loss": 0.12757,
+      "val_loss": 0.39214,
+      "val_macro_f1": 0.55294,
+      "val_mAP": 0.67677,
+      "lr": 1.32e-05
+    }
+  ]
+}

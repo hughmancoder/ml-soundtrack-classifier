@@ -306,11 +306,15 @@ def run_phase(phase: str, args: argparse.Namespace, cfg: Dict[str, Any]) -> None
             mert_model_id=mert_model,
             isolate_stems=args.isolate_stems,
             stem_mix_ratio=stem_mix_ratio,
+            window_sec=float(post_cfg.get("window_sec", 10.0)),
+            hop_sec=float(post_cfg.get("hop_sec", 5.0)),
             onset_thr=float(post_cfg.get("default_onset_thr", 0.55)),
             offset_thr=float(post_cfg.get("default_offset_thr", 0.30)),
             median_window_sec=float(post_cfg.get("median_window_sec", 0.35)),
             min_duration_sec=float(post_cfg.get("min_duration_sec", 0.25)),
             merge_gap_sec=float(post_cfg.get("merge_gap_sec", 0.15)),
+            include_nonmusic=bool(post_cfg.get("include_nonmusic", True)),
+            use_tuned_thresholds=bool(post_cfg.get("use_tuned_thresholds", False)),
             config=cfg,
         )
         out_json = args.output or os.path.join(report_dir, f"sed_events_{Path(args.input).stem}.json")

@@ -1,0 +1,246 @@
+{
+  "metadata": {
+    "fps": 75.0,
+    "median_window_sec": 0.35,
+    "min_duration_sec": 0.25,
+    "onset_thr": {
+      "sheng": 0.55,
+      "dizi": 0.55,
+      "erhu": 0.55,
+      "pipa": 0.55,
+      "suona": 0.55,
+      "guzheng": 0.55,
+      "yangqin": 0.55,
+      "percussion": 0.55,
+      "strings": 0.55,
+      "woodwind": 0.55,
+      "brass": 0.55
+    },
+    "offset_thr": {
+      "sheng": 0.3,
+      "dizi": 0.3,
+      "erhu": 0.3,
+      "pipa": 0.3,
+      "suona": 0.3,
+      "guzheng": 0.3,
+      "yangqin": 0.3,
+      "percussion": 0.3,
+      "strings": 0.3,
+      "woodwind": 0.3,
+      "brass": 0.3
+    },
+    "total_events": 30
+  },
+  "events": [
+    {
+      "start_time": 0.88,
+      "end_time": 1.92,
+      "duration": 1.04,
+      "instrument": "percussion",
+      "confidence": 0.5976
+    },
+    {
+      "start_time": 8.12,
+      "end_time": 8.853,
+      "duration": 0.733,
+      "instrument": "dizi",
+      "confidence": 0.5204
+    },
+    {
+      "start_time": 8.173,
+      "end_time": 8.72,
+      "duration": 0.547,
+      "instrument": "percussion",
+      "confidence": 0.4642
+    },
+    {
+      "start_time": 10.147,
+      "end_time": 13.507,
+      "duration": 3.36,
+      "instrument": "sheng",
+      "confidence": 0.6235
+    },
+    {
+      "start_time": 10.813,
+      "end_time": 12.507,
+      "duration": 1.693,
+      "instrument": "strings",
+      "confidence": 0.404
+    },
+    {
+      "start_time": 11.453,
+      "end_time": 12.68,
+      "duration": 1.227,
+      "instrument": "woodwind",
+      "confidence": 0.7345
+    },
+    {
+      "start_time": 12.867,
+      "end_time": 13.227,
+      "duration": 0.36,
+      "instrument": "strings",
+      "confidence": 0.4088
+    },
+    {
+      "start_time": 14.533,
+      "end_time": 15.16,
+      "duration": 0.627,
+      "instrument": "percussion",
+      "confidence": 0.3349
+    },
+    {
+      "start_time": 16.067,
+      "end_time": 18.533,
+      "duration": 2.467,
+      "instrument": "percussion",
+      "confidence": 0.5095
+    },
+    {
+      "start_time": 21.32,
+      "end_time": 23.813,
+      "duration": 2.493,
+      "instrument": "dizi",
+      "confidence": 0.4502
+    },
+    {
+      "start_time": 21.747,
+      "end_time": 22.347,
+      "duration": 0.6,
+      "instrument": "strings",
+      "confidence": 0.4337
+    },
+    {
+      "start_time": 23.08,
+      "end_time": 23.613,
+      "duration": 0.533,
+      "instrument": "strings",
+      "confidence": 0.3884
+    },
+    {
+      "start_time": 24.613,
+      "end_time": 24.907,
+      "duration": 0.293,
+      "instrument": "strings",
+      "confidence": 0.3794
+    },
+    {
+      "start_time": 26.96,
+      "end_time": 27.347,
+      "duration": 0.387,
+      "instrument": "guzheng",
+      "confidence": 0.4228
+    },
+    {
+      "start_time": 26.973,
+      "end_time": 27.347,
+      "duration": 0.373,
+      "instrument": "strings",
+      "confidence": 0.4247
+    },
+    {
+      "start_time": 27.733,
+      "end_time": 28.627,
+      "duration": 0.893,
+      "instrument": "percussion",
+      "confidence": 0.7253
+    },
+    {
+      "start_time": 30.507,
+      "end_time": 31.573,
+      "duration": 1.067,
+      "instrument": "percussion",
+      "confidence": 0.5138
+    },
+    {
+      "start_time": 34.2,
+      "end_time": 34.987,
+      "duration": 0.787,
+      "instrument": "percussion",
+      "confidence": 0.6229
+    },
+    {
+      "start_time": 34.947,
+      "end_time": 35.827,
+      "duration": 0.88,
+      "instrument": "strings",
+      "confidence": 0.4083
+    },
+    {
+      "start_time": 34.973,
+      "end_time": 36.453,
+      "duration": 1.48,
+      "instrument": "dizi",
+      "confidence": 0.5246
+    },
+    {
+      "start_time": 36.627,
+      "end_time": 40.72,
+      "duration": 4.093,
+      "instrument": "percussion",
+      "confidence": 0.4435
+    },
+    {
+      "start_time": 36.867,
+      "end_time": 39.96,
+      "duration": 3.093,
+      "instrument": "dizi",
+      "confidence": 0.4833
+    },
+    {
+      "start_time": 36.96,
+      "end_time": 39.933,
+      "duration": 2.973,
+      "instrument": "strings",
+      "confidence": 0.4747
+    },
+    {
+      "start_time": 44.547,
+      "end_time": 45.533,
+      "duration": 0.987,
+      "instrument": "percussion",
+      "confidence": 0.5018
+    },
+    {
+      "start_time": 50.867,
+      "end_time": 51.133,
+      "duration": 0.267,
+      "instrument": "percussion",
+      "confidence": 0.3396
+    },
+    {
+      "start_time": 51.787,
+      "end_time": 52.333,
+      "duration": 0.547,
+      "instrument": "strings",
+      "confidence": 0.51
+    },
+    {
+      "start_time": 52.04,
+      "end_time": 57.613,
+      "duration": 5.573,
+      "instrument": "percussion",
+      "confidence": 0.4935
+    },
+    {
+      "start_time": 53.707,
+      "end_time": 55.027,
+      "duration": 1.32,
+      "instrument": "strings",
+      "confidence": 0.326
+    },
+    {
+      "start_time": 56.733,
+      "end_time": 59.013,
+      "duration": 2.28,
+      "instrument": "dizi",
+      "confidence": 0.3457
+    },
+    {
+      "start_time": 59.16,
+      "end_time": 59.92,
+      "duration": 0.76,
+      "instrument": "percussion",
+      "confidence": 0.3965
+    }
+  ]
+}

@@ -268,6 +268,7 @@ sed:
     mixup_prob: 0.5
 
   separation:
+    enabled: true
     backend: "bandit"
     checkpoint: null
     stem_mix_ratio: 0.85
@@ -327,11 +328,20 @@ sed:
 
   postprocess:
     fps: 75.0
+    window_sec: 10.0
+    hop_sec: 5.0
     default_onset_thr: 0.55
     default_offset_thr: 0.30
     median_window_sec: 0.35
     min_duration_sec: 0.25
     merge_gap_sec: 0.15
+    include_nonmusic: true
+    use_tuned_thresholds: false
+    rms_silence_threshold: 0.008
+    dialogue_rms_threshold: 0.015
+    dialogue_ratio_threshold: 0.35
+    nonmusic_min_duration_sec: 0.50
+    nonmusic_merge_gap_sec: 0.35
 
   eval:
     high_risk_pairs:
